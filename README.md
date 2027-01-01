@@ -10,6 +10,10 @@ Everyone runs their own private copy. It lives in your own Google account, store
 <img src="docs/goals.png" width="240" alt="Goals screen with a list of goals for the year">
 <img src="docs/today.png" width="240" alt="Today screen with the goals of the day">
 <img src="docs/progress.png" width="240" alt="Progress screen with what you did this year">
+<img src="docs/goal.png" width="240" alt="Stats of one goal, with a chart per week">
+<img src="docs/data.png" width="240" alt="Data screen with a chart of a health metric">
+<img src="docs/connections.png" width="240" alt="Connections between habits and health">
+<img src="docs/month.png" width="240" alt="Look back at a month">
 <img src="docs/today-dark.png" width="240" alt="Today screen in the dark version">
 
 The data in the pictures is made up. The app follows the light or dark setting of your phone.
@@ -48,6 +52,10 @@ If the page won't open while several Google accounts are signed in, use a browse
 
 - Data is fetched daily around 11:00, and when you open the app if the last import is over an hour old. Each import covers the last 7 days, so late syncs are filled in.
 - Goals can use almost any imported value: per day, such as a sleep score of at least 85, or as a total, such as 150 intensity minutes per week. For sports you choose what counts: the number of times, kilometres, hours, metres climbed or calories, such as cycling 1,500 km a year. You can also ask for a time of day, such as a walk started between 15:00 and 16:00.
+- You can also fill in goals yourself: with yes or no, or with a number, such as 50 books a year or 3 hours of piano a week.
+- Tap a goal in **Progress** for its totals, charts and calendar. Tap the name of a past month to look back at it.
+- **Data** shows any imported metric over any period. Tap or drag in a chart to read a day.
+- **Data > Connections** compares what you do with the night after it and the next day. It needs at least 30 days with both, and at least 8 days of each kind. It is strict on purpose: weekday patterns and slow changes are taken out first, and it corrects for the number of comparisons. A connection still doesn't prove that one thing causes the other, and it is no medical advice.
 - If both Oura and Garmin are connected, sport goals count the Garmin activities, so that nothing counts twice.
 - A night counts for the day you wake up on, as in Oura. A crown is a score of 85 or higher.
 - If a goal starts in the middle of a week or month, that first period asks for a smaller share.
@@ -59,7 +67,7 @@ If the page won't open while several Google accounts are signed in, use a browse
 
 ## Changing the app
 
-`src/` is what runs at Google: `.gs` files are the server part, `.html` files the page. `Rules.html` decides when a goal is met, `Fields.gs` lists everything that can be imported, and `Icons.html` holds the icons.
+`src/` is what runs at Google: `.gs` files are the server part, `.html` files the page. `Rules.html` decides when a goal is met, `Stats.html` calculates averages and connections, `Charts.html` draws the charts, `Fields.gs` lists everything that can be imported, and `Icons.html` holds the icons.
 
 With a recent version of [Node](https://nodejs.org) installed:
 
