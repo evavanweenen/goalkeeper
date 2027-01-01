@@ -31,6 +31,7 @@
       d.days = unpack(d.days);
       Rules.setFields(d.fields);
       years[year] = d;
+      found = null;
       if (goalsTime < asked) goals = d.goals;
       if (breaksTime < asked) breaks = d.breaks;
       status = d.status;
@@ -57,7 +58,7 @@
   function dataFor(year) {
     var d = years[year];
     return d && {
-      today: today, checkins: d.checkins, days: d.days, activities: d.activities, breaks: breaks,
+      today: today, tags: d.tags, checkins: d.checkins, days: d.days, activities: d.activities, breaks: breaks,
       sportsFrom: status.sportsFrom, sportsThrough: status.sportsThrough
     };
   }
@@ -92,6 +93,7 @@
   }
   function everyYear(f) { Object.keys(years).forEach(function (y) { f(years[y]); }); }
   function setLocal(d, date, series, value) {
+    found = null;
     var day = d.checkins[date] = d.checkins[date] || {};
     if (value === null) delete day[series]; else day[series] = value;
   }
@@ -507,8 +509,8 @@
   function round(v) { return Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10; }
   /** How one average compares with another: '12 min earlier', '3 ms higher', or '' when they are the same. */
   function compared(id, v, before) {
-    var time = Rules.TIMES[id], hours = (Rules.METRICS[id] || {}).unit === 'h', diff = v - before, size = Math.abs(diff);
-    if (time || hours) {
+    var time = Rules.TIMES[id], unit = (Rules.METRICS[id] || {}).unit, hours = unit === 'h', diff = v - before, size = Math.abs(diff);
+    if (time || hours || unit === 'min') {
       var min = Math.round(hours ? size * 60 : size);
       return min ? (min < 60 ? min + ' min' : hoursText(min / 60)) + (time ? diff < 0 ? ' earlier' : ' later' : diff < 0 ? ' less' : ' more') : '';
     }
@@ -558,6 +560,11 @@
       }) + (aim ? legend([['k-pace', (most ? 'At most ' : 'Aiming for ') + (total ? quantity(g.target, g) : num(g.target)) + ' a ' + s.by]]) : '') + '</div>';
     }
     html += measuredChart(g, s, data);
+    if (!years.all) load('all'); // for the connections; the page is drawn again when it's there
+    else {
+      var mine = links().clear.filter(function (x) { return x.habit.goal ? x.habit.goal.name === g.name : x.habit.metric === g.metric; });
+      if (mine.length) html += '<h2>What goes together</h2><div class="list">' + mine.map(linkCard).join('') + '</div><p class="soft pad">This shows what goes together, not what causes it.</p>';
+    }
 
     var levels = total && s.most > 1;
     html += '<h2>' + (most ? 'The days it happened' : g.rule === 'value' || g.rule === 'time' ? 'The days it worked out' : 'The days you did it') + '</h2>' +
@@ -595,7 +602,7 @@
 
   // ---------- data ----------
   var SPANS = { week: 'Last 7 days', month: 'Last 30 days', quarter: 'Last 3 months', year: 'Last year', all: 'Everything', own: 'Own dates' };
-  var view = { metric: '', span: 'month', from: '', to: '', mark: '' }; // what you chose on the Data screen
+  var view = { metric: '', span: 'month', from: '', to: '', mark: '', part: 'chart' }; // what you chose on the Data screen
   try { Object.assign(view, JSON.parse(localStorage.getItem('data'))); } catch (e) { /* not available */ }
 
   function dataScreen() {
@@ -605,6 +612,8 @@
       (from.length ? 'Nothing imported yet.' : 'Connect Oura or Garmin, and you can see your sleep, steps and more here.') + '</p><button class="primary" data-tab="settings">Open settings</button></div>';
     if (!metric(view.metric)) view.metric = metricFrom(from[0], 'sleep_score');
     var source = (metric(view.metric) || {}).source;
+    html += '<form id="part" class="part">' + two('part', '', { chart: 'Charts', links: 'Connections' }, view.part) + '</form>';
+    if (view.part === 'links') return html + linksScreen();
     html += '<form id="data" class="list sheet">' + (from.length > 1 ? two('source', 'Wearable', { Oura: 'Oura', Garmin: 'Garmin' }, source) : '') +
       '<div class="pair"><label>Health metric<select name="metric">' + metricOptions(source, view.metric) + '</select></label><label>Period<select name="span">' + options(SPANS, view.span) + '</select></label></div>' +
       (view.span === 'own' ? '<div class="pair"><label>From<input name="from" type="date" max="' + today + '" value="' + esc(view.from) + '"></label><label>Until<input name="to" type="date" max="' + today + '" value="' + esc(view.to) + '"></label></div>' : '') + '</form>';
@@ -662,6 +671,52 @@
     return html + '</div><details class="list"><summary>All numbers</summary><table>' + points.slice().reverse().map(function (p) {
       return '<tr><td>' + (by === 'month' ? fmt(p.date, { month: 'long', year: 'numeric' }) : (by === 'week' ? 'Week of ' : '') + long(p.date)) + '</td><td>' + reading(id, p.y) + '</td></tr>';
     }).join('') + '</table></details>';
+  }
+
+  // ---------- connections ----------
+  var found = null; // kept until something changes, because it takes a moment to calculate
+  function links() { return found || (found = Stats.connections(goals, dataFor('all'))); }
+
+  function linksScreen() {
+    var c = links(), html = '<h2>What goes together for you</h2>';
+    if (c.days < c.needed) return html + '<div class="list"><div class="empty"><span class="big">' + icon('plant') + '</span><p>To find connections between your habits and your health, Goalkeeper needs at least ' +
+      c.needed + ' days with both.</p><p>' + (c.days ? 'You have ' + plural(c.days, 'day') + ' now.' : 'They will collect by themselves while you use the app.') + '</p></div></div>' + linksNote();
+    html += c.clear.length ? '<div class="list">' + c.clear.map(linkCard).join('') + '</div>'
+      : '<div class="list"><div class="empty"><span class="big">' + icon('plant') + '</span><p>Nothing stands out yet.</p><p>The more days you collect, the better small differences can be seen.</p></div></div>';
+    if (c.maybe.length) html += '<details class="list more"><summary>Maybe (' + c.maybe.length + ')</summary><p class="soft">Early signs. These could easily be chance, so give them time.</p>' + c.maybe.map(linkCard).join('') + '</details>';
+    return html + linksNote();
+  }
+  function linksNote() {
+    return '<p class="soft pad">This shows what goes together, not what causes it. Breaks are left out, and weekends and slow changes over the year are taken into account. ' +
+      'It’s no medical advice. Everything is calculated on your own phone.</p>';
+  }
+  function lower(label) { return label.charAt(0).toLowerCase() + label.slice(1); }
+
+  /** The two kinds of days that are compared, such as ['after days with sport', 'Sport', 'No sport']. */
+  function sides(x) {
+    var h = x.habit, g = h.goal, name = h.name && '“' + h.name + '”', size;
+    if (/bedtime/.test(h.id)) return ['When you go to bed after ' + Stats.clock(x.above), 'After ' + Stats.clock(x.above), 'Earlier'];
+    if (h.metric) {
+      size = reading(h.id, x.above);
+      return x.some ? ['After days with ' + lower(metric(h.id).label), 'With', 'Without']
+        : ['After days with more than ' + (/steps/.test(h.id) ? size + ' steps' : size + ' ' + lower(metric(h.id).label)), 'More than ' + size, 'Less'];
+    }
+    if (h.id === 'sport') return x.some ? ['After days with sport', 'Sport', 'No sport'] : ['After days with more than ' + x.above + ' min of sport', 'More sport', 'Less sport'];
+    if (x.some || !Rules.isTotal(g)) return ['After days with ' + name, 'With', 'Without'];
+    size = quantity(Math.round(x.above * 100) / 100, g);
+    return ['After days with more than ' + size + ' ' + name, 'More than ' + size, 'Less'];
+  }
+  function linkText(x) {
+    var average = Stats.mean(x.off), group = metric(x.health).group;
+    return sides(x)[0] + ', your ' + lower(metric(x.health).label) + (group === 'sleep' ? /bedtime/.test(x.habit.id) ? ' that night' : '' : /bedtime/.test(x.habit.id) ? ' that day' : ' the next day') +
+      ' is on average ' + (compared(x.health, average + x.diff, average) || 'a little different') + '.';
+  }
+  function linkCard(x) {
+    var h = x.habit, name = h.goal ? goalIcon(h.goal) : h.tag ? 'pencil-line' : h.id === 'sport' ? 'heartbeat' : goalIcon({ name: '', rule: 'value', metric: h.id }), s = sides(x);
+    return '<details class="link-card"><summary>' + tile(name, theme(name)) + '<span class="t"><strong>' + esc(linkText(x)) + '</strong><small>' + esc(s[1]) + ': ' + plural(x.on.length, 'day') + '. ' + esc(s[2]) + ': ' + plural(x.off.length, 'day') + '.</small></span>' +
+      icon('caret-right') + '</summary>' + Charts.groups({ groups: [[x.on, s[1]], [x.off, s[2]]].map(function (g) {
+        return { values: g[0], mean: Stats.mean(g[0]), value: reading(x.health, Stats.mean(g[0])), text: g[1] };
+      }), tick: num, label: linkText(x) }) + '<p class="soft">' + esc(metric(x.health).label) + '. Every dot is a day, without the differences between weekdays and seasons.</p></details>';
   }
 
   /** Finds the days you did something. Nights are marked when it was the day before, because that is the night that follows. */
@@ -911,7 +966,7 @@
 
   /** Two choices next to each other. */
   function two(name, label, choices, chosen) {
-    return '<label id="' + name + '-label">' + label + '</label><div class="two" role="radiogroup" aria-labelledby="' + name + '-label">' + Object.keys(choices).map(function (k) {
+    return (label ? '<label id="' + name + '-label">' + label + '</label>' : '') + '<div class="two" role="radiogroup"' + (label ? ' aria-labelledby="' + name + '-label"' : '') + '>' + Object.keys(choices).map(function (k) {
       return '<label><input type="radio" name="' + name + '" value="' + k + '"' + (k === chosen ? ' checked' : '') + '><span>' + choices[k] + '</span></label>';
     }).join('') + '</div>';
   }
@@ -1091,6 +1146,7 @@
   }
   function goalsChanged(list) {
     goals = list;
+    found = null;
     goalsTime = Date.now();
     if ($('dialog').open) close();
     if (state.tab === 'goal') dropGoal(); else render();
@@ -1098,6 +1154,7 @@
 
   function breaksChanged(list) {
     breaks = list;
+    found = null;
     breaksTime = Date.now();
     if ($('dialog').open) close();
     render();
@@ -1204,13 +1261,13 @@
   });
   document.addEventListener('change', function (e) {
     var f = e.target.form;
-    if (!f || (f.id !== 'data' && f.id !== 'mark')) return;
+    if (!f || !/^(data|mark|part)$/.test(f.id)) return;
     var name = e.target.name;
     if (name === 'source') view.metric = metricFrom(e.target.value, view.metric); else view[name] = e.target.value;
     if (name === 'span' && view.span === 'own' && !view.from) Object.assign(view, { from: Rules.addDays(today, -29), to: today });
     try { localStorage.setItem('data', JSON.stringify(view)); } catch (x) { /* not available */ }
     render();
-    var again = document.querySelector('#' + f.id + ' [name=' + name + ']' + (name === 'source' ? ':checked' : ''));
+    var again = document.querySelector('#' + f.id + ' [name=' + name + ']' + (name === 'source' || name === 'part' ? ':checked' : ''));
     if (again) again.focus({ preventScroll: true });
   });
   document.addEventListener('submit', function (e) {

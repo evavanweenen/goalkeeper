@@ -23,7 +23,13 @@ function getYear(year) {
 
 /** The same for all years together, for the charts. */
 function getHistory() {
-  return collect_(function () { return true; });
+  var out = collect_(function () { return true; }), tags = out.tags = {};
+  readTable_('Oura_Tags').forEach(function (t) { // only the names; what you wrote with them isn't needed
+    if (!t.tag || !t.date) return;
+    var last = t.end_date && t.end_date <= addDays_(t.date, 60) ? t.end_date : t.date;
+    for (var d = t.date; d <= last; d = addDays_(d, 1)) (tags[t.tag] = tags[t.tag] || []).push(d);
+  });
+  return out;
 }
 
 function collect_(wanted) {

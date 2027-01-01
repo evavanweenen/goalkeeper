@@ -52,3 +52,28 @@ test('the days of a goal are marked, and your choice is kept', async () => {
   await openData();
   assert.equal(await run("document.querySelector('[name=span]').value"), 'quarter');
 });
+
+test('connections between habits and health are shown in a sentence', async () => {
+  await open();
+  await openData();
+  await click('main [name=part][value=links]');
+  const all = await text('main');
+  assert.match(all, /After days with “Alcohol”, your night HRV is on average \d+(\.\d)? ms lower\. With: \d+ days\. Without: \d+ days\./);
+  assert.match(all, /not what causes it/);
+  await run("document.querySelectorAll('details').forEach((d) => { d.open = true; })");
+  assert.ok(await run("document.querySelectorAll('.mean').length") >= 2);
+  await clean('connections');
+
+  // the same on the goal's own page
+  await click('#tabs [data-tab=overview]');
+  await run("[...document.querySelectorAll('[data-do=stats]')].find((b) => b.innerText.includes('Alcohol')).click()");
+  await until(has('.link-card'));
+});
+
+test('without enough days, connections say how many are needed', async () => {
+  await open();
+  await run("['Oura', 'Garmin_Daily'].forEach((t) => testState.sheets[t].cells().splice(20))");
+  await openData();
+  await click('main [name=part][value=links]');
+  assert.match(await text('main'), /at least 30 days with both/);
+});

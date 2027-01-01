@@ -8,7 +8,7 @@ const src = path.join(__dirname, '../src');
 const code = fs.readdirSync(src).filter((f) => f.endsWith('.gs')).map((f) => fs.readFileSync(path.join(src, f), 'utf8')).join('\n');
 const NAMES = ['getYear', 'getHistory', 'saveAnswer', 'saveGoal', 'stopGoal', 'deleteGoal', 'copyGoals', 'setup', 'dailyImport',
   'importRecent_', 'importHistory', 'continueHistory', 'connectGarmin', 'clock_', 'readTable_', 'addDays_',
-  'saveGroups', 'saveBreak', 'endBreak', 'deleteBreak', 'extendCoverage_', 'FIELDS'];
+  'saveGroups', 'saveBreak', 'endBreak', 'deleteBreak', 'extendCoverage_', 'upsert_', 'FIELDS'];
 
 function app(date = '2027-02-10') {
   const { services, state } = fakeGoogle(() => new Date(date + 'T12:00:00'));
@@ -322,4 +322,8 @@ test('all years come in one call for the charts', () => {
   api.saveAnswer('2027-02-10', g.series, 'Read', 0);
   assert.deepEqual(Object.keys(api.getHistory().checkins).sort(), ['2025-02-10', '2027-02-10']);
   assert.deepEqual(Object.keys(api.getYear(2027).checkins), ['2027-02-10']);
+  api.upsert_('Oura_Tags', [{ id: 't', date: '2027-02-01', end_date: '2027-02-02', tag: 'late meal', comment: 'private' }]);
+  const all = api.getHistory();
+  assert.deepEqual(all.tags, { 'late meal': ['2027-02-01', '2027-02-02'] });
+  assert.ok(!JSON.stringify(all).includes('private'));
 });

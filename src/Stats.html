@@ -90,6 +90,178 @@ var Stats = (function () {
     return out;
   }
 
-  return { mean: mean, toNumber: toNumber, clock: clock, values: values, cut: cut, averages: averages, smooth: smooth, goal: goal };
+  // ---------- connections between habits and health ----------
+  // Health values to look at. Of Oura and Garmin, the one with the most days is used.
+  var HEALTH = [['sleep_score', 'garmin_sleep_score'], ['hrv', 'garmin_hrv'], ['lowest_hr', 'garmin_resting_hr'], ['deep_hours', 'garmin_deep_hours'],
+    ['readiness_score'], ['stress_min', 'garmin_stress'], ['garmin_battery_high']];
+  var MIN_DAYS = 30, MIN_SIDE = 8, MIN_SIZE = 0.15, WINDOW = 14;
+
+  /**
+   * Everything you do that could matter: your own goals, sport, steps, bedtime and Oura tags.
+   * at(date) gives a number, or null when it isn't known. lag: 1 compares with the night after and the next day,
+   * 0 with the same date, because a night has the date of the morning.
+   */
+  function habits(goals, data) {
+    var out = [], byName = {}, used = {};
+    goals.forEach(function (g) { (byName[g.name] = byName[g.name] || []).push(g); }); // a goal that was copied to a new year is the same habit
+    Object.keys(byName).forEach(function (name) {
+      var list = byName[name], g = list[list.length - 1], sport = g.rule === 'activity' || !!Rules.measure(g);
+      if (g.rule !== 'manual' && g.rule !== 'amount' && !sport) { used[g.metric] = true; return; }
+      out.push({ id: 'goal:' + name, name: name, goal: g, lag: 1, sport: sport, at: function (d) {
+        var v = list.filter(function (x) { return x.from <= d && d <= x.to && x.rule === g.rule && x.metric === g.metric; })[0];
+        if (!v) return null;
+        var r = Rules.dayResult(v, d, data);
+        if (v.rule === 'amount') return r.value || 0;
+        if (Rules.measure(v)) return r.value;
+        return r.met === null ? Rules.isOccasional(v) ? 0 : null : r.met ? 1 : 0;
+      } });
+    });
+    if (data.sportsFrom) out.push({ id: 'sport', lag: 1, sport: true, at: function (d) {
+      if (d < data.sportsFrom || d >= data.sportsThrough) return null;
+      return (data.activities[d] || []).reduce(function (n, a) { return n + (a.minutes || 0); }, 0);
+    } });
+    function measured(id) {
+      var f = Rules.METRICS[id] || Rules.TIMES[id];
+      return { id: id, metric: id, lag: f.time ? 0 : 1, sport: f.group === 'activity', at: function (d) {
+        var row = data.days[d], v = row ? row[id] : null;
+        if (f.zero && row && (v === null || v === undefined)) v = 0;
+        return v === null || v === undefined || v === '' ? null : toNumber(id, v);
+      } };
+    }
+    [['bedtime', 'garmin_bedtime'], ['steps', 'garmin_steps']].forEach(function (pair) { var id = fullest(pair, data); if (id) used[id] = true; });
+    Object.keys(used).forEach(function (id) {
+      var f = Rules.METRICS[id] || Rules.TIMES[id];
+      // Sleep and recovery are results, not habits; only when you go to bed is up to you.
+      if (f && (/bedtime/.test(id) || (!f.time && /^(activity|workouts|food)$/.test(f.group) && !f.crown))) out.push(measured(id));
+    });
+    Object.keys(data.tags || {}).forEach(function (tag) {
+      var days = {}, all = [];
+      data.tags[tag].forEach(function (d) { days[d] = 1; });
+      Object.keys(data.tags).forEach(function (t) { all = all.concat(data.tags[t]); });
+      all.sort();
+      out.push({ id: 'tag:' + tag, name: tag, tag: true, lag: 1, at: function (d) { return d < all[0] || d > all[all.length - 1] ? null : days[d] || 0; } });
+    });
+    return out;
+  }
+  function fullest(ids, data) {
+    var count = ids.map(function () { return 0; });
+    Object.keys(data.days).forEach(function (d) {
+      ids.forEach(function (id, i) { var v = data.days[d][id]; if (v !== null && v !== undefined && v !== '') count[i]++; });
+    });
+    var most = Math.max.apply(null, count);
+    return most ? ids[count.indexOf(most)] : null;
+  }
+
+  /** Removes slow changes (seasons, getting fitter) and the pattern of the week, so that only day-to-day differences are left. */
+  function level(list) {
+    var n = list.length, sums = [0], counts = [0], i;
+    for (i = 0; i < n; i++) {
+      sums.push(sums[i] + (list[i] === null ? 0 : list[i]));
+      counts.push(counts[i] + (list[i] === null ? 0 : 1));
+    }
+    var out = list.map(function (v, i) {
+      var a = Math.max(0, i - WINDOW), b = Math.min(n, i + WINDOW + 1), c = counts[b] - counts[a];
+      return v === null || c < 8 ? null : v - (sums[b] - sums[a]) / c;
+    });
+    for (var w = 0; w < 7; w++) {
+      var total = 0, c = 0;
+      for (i = w; i < n; i += 7) if (out[i] !== null) { total += out[i]; c++; }
+      for (i = w; i < n; i += 7) if (out[i] !== null) out[i] -= total / c;
+    }
+    return out;
+  }
+  function ranks(list) {
+    var order = list.map(function (v, i) { return i; }).sort(function (a, b) { return list[a] - list[b]; }), out = [];
+    for (var i = 0; i < order.length;) {
+      var j = i;
+      while (j < order.length && list[order[j]] - list[order[i]] < 1e-9) j++;
+      for (var k = i; k < j; k++) out[order[k]] = (i + j - 1) / 2;
+      i = j;
+    }
+    return out;
+  }
+  function normal(list) { // average 0, spread 1
+    var m = mean(list), sd = Math.sqrt(mean(list.map(function (v) { return (v - m) * (v - m); })));
+    return list.map(function (v) { return sd ? (v - m) / sd : 0; });
+  }
+  /** Chance of at least this size when nothing is going on (two-sided, from a normal distribution). */
+  function chance(z) {
+    z = Math.abs(z) / Math.SQRT2;
+    var t = 1 / (1 + 0.3275911 * z);
+    return t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.exp(-z * z);
+  }
+
+  /** Compares two lists of days (levelled, null when unknown). Days that resemble their neighbours count for less. */
+  function compare(a, b) {
+    var at = [], x = [], y = [];
+    a.forEach(function (v, i) { if (v !== null && b[i] !== null) { at.push(i); x.push(v); y.push(b[i]); } });
+    var n = at.length;
+    if (n < MIN_DAYS) return { n: n };
+    x = normal(ranks(x));
+    y = normal(ranks(y));
+    var place = {}, r = 0, extra = 0;
+    at.forEach(function (i, k) { place[i] = k; r += x[k] * y[k] / n; });
+    for (var lag = 1; lag <= 10; lag++) {
+      var sx = 0, sy = 0, c = 0;
+      at.forEach(function (i, k) { var j = place[i + lag]; if (j !== undefined) { sx += x[k] * x[j]; sy += y[k] * y[j]; c++; } });
+      if (c) extra += 2 * (sx / c) * (sy / c);
+    }
+    var real = n / Math.max(0.3, 1 + extra);
+    return { n: n, r: r, p: real > 4 ? chance(0.5 * Math.log((1 + r) / (1 - r)) * Math.sqrt(real - 3)) : 1 };
+  }
+
+  /**
+   * Looks for connections. `clear` holds up against the number of comparisons (Benjamini-Hochberg, 10%);
+   * `maybe` are at most 3 early signs. Breaks are left out, and so are pairs that are connected by definition.
+   */
+  function connections(goals, data) {
+    var dates = Object.keys(data.days).sort(), out = { clear: [], maybe: [], days: 0, needed: MIN_DAYS };
+    if (!dates.length) return out;
+    var all = [], from = dates[0];
+    for (var d = from; d < data.today; d = Rules.addDays(d, 1)) all.push(d);
+    var free = all.map(function (d) { return !Rules.isPaused(d, data); });
+    var health = HEALTH.map(function (ids) { return fullest(ids, data); }).filter(Boolean).map(function (id) {
+      var raw = all.map(function (d, i) { var v = free[i] ? data.days[d] && data.days[d][id] : null; return v === undefined || v === '' ? null : v; });
+      return { id: id, raw: raw, level: level(raw) };
+    });
+    var tests = [];
+    habits(goals, data).forEach(function (h) {
+      var raw = all.map(function (d, i) { return free[i] ? h.at(d) : null; }), side = split(raw);
+      if (!side) return;
+      var own = level(raw);
+      health.forEach(function (m) {
+        if (h.id === m.id || (h.sport && m.id === 'readiness_score')) return; // Oura's readiness already contains your activity
+        function later(list) { return h.lag ? list.slice(1).concat([null]) : list; }
+        var y = later(m.level), yRaw = later(m.raw), t = compare(own, y), on = [], off = [];
+        out.days = Math.max(out.days, t.n);
+        if (t.p === undefined) return;
+        var middle = mean(yRaw.filter(function (v) { return v !== null; }));
+        raw.forEach(function (v, i) { if (own[i] !== null && y[i] !== null) (v > side.above ? on : off).push(y[i] + middle); });
+        if (on.length < MIN_SIDE || off.length < MIN_SIDE) return;
+        tests.push({ habit: h, above: side.above, some: side.some, health: m.id, r: t.r, p: t.p, on: on, off: off, diff: mean(on) - mean(off) });
+      });
+    });
+    tests.sort(function (a, b) { return a.p - b.p; });
+    var limit = 0;
+    tests.forEach(function (t, i) { if (t.p <= 0.1 * (i + 1) / tests.length) limit = t.p; });
+    tests.forEach(function (t) {
+      if (Math.abs(t.r) < MIN_SIZE || t.r * t.diff <= 0) return;
+      if (t.p <= limit) out.clear.push(t);
+      else if (t.p < 0.02 && out.maybe.length < 3) out.maybe.push(t);
+    });
+    out.tests = tests.length;
+    return out;
+  }
+  /** Where to split a habit in two: did it or not, or above and below the middle. */
+  function split(raw) {
+    var list = raw.filter(function (v) { return v !== null; }).sort(function (a, b) { return a - b; }), n = list.length;
+    if (!n || list[0] === list[n - 1]) return null;
+    var least = list.filter(function (v) { return v === list[0]; }).length;
+    if (list[0] === 0 && least >= n * 0.3) return { above: 0, some: true };
+    var middle = list[Math.floor((n - 1) / 2)], below = list.filter(function (v) { return v < list[n - 1]; });
+    return { above: middle === list[n - 1] ? below[below.length - 1] : middle, some: false };
+  }
+
+  return { connections: connections, habits: habits, mean: mean, toNumber: toNumber, clock: clock, values: values, cut: cut, averages: averages, smooth: smooth, goal: goal };
 })();
 </script>
