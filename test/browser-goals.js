@@ -230,3 +230,22 @@ test('a day without it gets the check mark', async () => {
   await wait(200);
   assert.equal((await sheet('Checkins')).find((c) => c.series === series).answer, 0);
 });
+
+test('progress shows the days without it first', async () => {
+  await open();
+  await newGoal('Phone in bed');
+  await pick('aim', 'avoid');
+  await save();
+  const card = (name) => `[...document.querySelectorAll('main .goal')].find((e) => e.innerText.includes('${name}'))`;
+  await click('#tabs [data-tab=day]');
+  await run(card('Phone') + ".querySelector('.pill.go').click()");
+  await click('#tabs [data-tab=overview]');
+  assert.match(await run(card('Phone') + '.innerText'), /1 day without\s+It didn’t happen/);
+  assert.match(await run(card('Alcohol') + '.innerText'), /\d+ days without\s+It happened \d+ times, up to 2 a week is okay/);
+  await run(card('Phone') + '.click()'); // never happened, and still something to show
+  assert.match(await text('main'), /1\s*day without/);
+  assert.equal(await run("document.querySelectorAll('main .grid .l3').length"), 1);
+  await click('main [data-do=back]');
+  await run(card('Alcohol') + '.click()');
+  assert.match(await text('main'), /How often it happened per week[^]*The days without it/);
+});
