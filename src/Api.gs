@@ -27,7 +27,7 @@ function getYear(year) {
   });
   return {
     year: year, goals: readTable_('Goals'), checkins: checkins, activities: activities,
-    days: getDays_(inYear), fields: FIELDS, status: getStatus()
+    breaks: readTable_('Breaks'), days: getDays_(inYear), fields: FIELDS, status: getStatus()
   };
 }
 
@@ -63,6 +63,7 @@ function getStatus() {
       return { id: g.id, label: g.label, about: g.about, on: groups.indexOf(g.id) >= 0 };
     }),
     denied: { oura: p.DENIED_Oura || '', garmin: p.DENIED_Garmin || '' },
+    garminExpires: p.GARMIN_KEY_EXPIRES || null,
     garminDaysLeft: garminDaysLeft_(),
     problems: ['Oura', 'Garmin'].filter(function (s) { return p['PROBLEM_' + s]; })
       .map(function (s) { return s + ': ' + p['PROBLEM_' + s]; }),
@@ -154,6 +155,31 @@ function copyGoals(toYear) {
   });
 }
 
+/** Days in a break don't count against any goal. `to` may be empty: then it lasts until you end it. */
+function saveBreak(from, to) {
+  checkDate_(from);
+  if (to) checkDate_(to);
+  if (to && to < from) throw new Error('The end date is before the start date.');
+  upsert_('Breaks', [{ id: Utilities.getUuid(), from: from, to: to || '' }]);
+  return readTable_('Breaks');
+}
+
+/** Ends a break, so that today counts again. */
+function endBreak(id, today) {
+  checkDate_(today);
+  var found = readTable_('Breaks').filter(function (b) { return b.id === id; })[0];
+  if (!found) return readTable_('Breaks');
+  if (found.from >= today) return deleteBreak(id);
+  found.to = addDays_(today, -1);
+  upsert_('Breaks', [found]);
+  return readTable_('Breaks');
+}
+
+function deleteBreak(id) {
+  deleteRows_('Breaks', function (b) { return b.id === id; });
+  return readTable_('Breaks');
+}
+
 function importNow() {
   return { problems: importRecent_() };
 }
@@ -218,6 +244,7 @@ function checkGoal_(g) {
   if (!String(g.name || '').trim()) throw new Error('Please give the goal a name.');
   if (g.from > g.to) throw new Error('The end date is before the start date.');
   if (['manual', 'value', 'sum', 'time', 'activity'].indexOf(g.rule) < 0) throw new Error('Unknown kind of goal.');
+  if (!/^[a-z-]*$/.test(g.icon || '')) throw new Error('Unknown icon.');
   if (['day', 'week', 'month', 'year'].indexOf(g.period) < 0) throw new Error('Unknown period.');
   if (!(Number(g.target) >= (g.targetOp === 'max' ? 0 : 1))) throw new Error('Please enter how often.');
   if (g.rule === 'value' && (g.a === '' || isNaN(g.a))) throw new Error('Please enter the limit.');

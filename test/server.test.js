@@ -8,7 +8,7 @@ const src = path.join(__dirname, '../src');
 const code = fs.readdirSync(src).filter((f) => f.endsWith('.gs')).map((f) => fs.readFileSync(path.join(src, f), 'utf8')).join('\n');
 const NAMES = ['getYear', 'saveAnswer', 'saveGoal', 'stopGoal', 'deleteGoal', 'copyGoals', 'setup', 'dailyImport',
   'importRecent_', 'importHistory', 'continueHistory', 'connectGarmin', 'clock_', 'readTable_', 'addDays_',
-  'saveGroups', 'extendCoverage_', 'FIELDS'];
+  'saveGroups', 'saveBreak', 'endBreak', 'deleteBreak', 'extendCoverage_', 'FIELDS'];
 
 function app(date = '2027-02-10') {
   const { services, state } = fakeGoogle(() => new Date(date + 'T12:00:00'));
@@ -252,4 +252,22 @@ test('sports coverage never bridges a gap', () => {
 test('field names are unique', () => {
   const ids = app().api.FIELDS.map((f) => f.id);
   assert.equal(new Set(ids).size, ids.length);
+});
+
+test('breaks are saved, ended and removed', () => {
+  const { api } = app();
+  assert.deepEqual(api.getYear(2027).breaks, []);
+  const [b] = api.saveBreak('2027-02-01', '');
+  assert.deepEqual([b.from, b.to], ['2027-02-01', '']);
+  assert.equal(api.endBreak(b.id, '2027-02-10')[0].to, '2027-02-09');
+  const list = api.saveBreak('2027-02-10', '2027-02-20');
+  assert.equal(api.endBreak(list[1].id, '2027-02-10').length, 1); // ended before it began
+  assert.throws(() => api.saveBreak('2027-02-10', '2027-02-01'), /before/);
+  assert.deepEqual(api.deleteBreak(b.id), []);
+});
+
+test('a goal keeps its icon', () => {
+  const { api } = app();
+  assert.equal(api.saveGoal(goal({ icon: 'coffee' }), 'year', '2027-02-10')[0].icon, 'coffee');
+  assert.throws(() => api.saveGoal(goal({ icon: '"><script>' }), 'year', '2027-02-10'), /icon/);
 });

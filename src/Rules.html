@@ -61,6 +61,9 @@ var Rules = (function () {
   }
 
   function isActive(goal, date) { return goal.from <= date && date <= goal.to; }
+  function isPaused(date, data) {
+    return (data.breaks || []).some(function (b) { return b.from <= date && (!b.to || date <= b.to); });
+  }
   function activeGoals(goals, date) {
     return goals.filter(function (g) { return isActive(g, date); });
   }
@@ -115,28 +118,32 @@ var Rules = (function () {
 
   /**
    * Progress in the week, month... that contains `date`.
-   * status: 'met', 'missed', 'open' (still running) or 'unknown' (missing data could change it).
+   * status: 'met', 'missed', 'open' (still running), 'unknown' (missing data could change it) or
+   * 'paused' (a break covers all of it). What you do during a break still counts, except for "at most".
    */
   function progress(goal, goals, date, data) {
     var versions = goals.filter(function (g) { return g.series === goal.series; });
     var range = periodRange(goal.period, date);
-    var count = 0, unknown = 0, active = 0, last = goal;
+    var count = 0, unknown = 0, active = 0, done = 0, last = goal;
     for (var d = range.start; d <= range.end; d = addDays(d, 1)) {
       var v = versions.filter(function (g) { return isActive(g, d); })[0];
       if (!v) continue;
-      active++;
+      var paused = isPaused(d, data);
+      if (!paused) active++;
       if (d > data.today) continue;
       last = v;
+      if (paused && v.targetOp === 'max') continue;
       var r = dayResult(v, d, data);
       count += r.count;
-      if (goal.rule === 'sum' ? r.value === null : r.met === null) unknown++;
+      if (r.count) done++;
+      if (!paused && (goal.rule === 'sum' ? r.value === null : r.met === null)) unknown++;
     }
 
     count = Math.round(count * 10) / 10;
 
     var target = last.target;
     var total = daysBetween(range.start, range.end) + 1;
-    // A goal that starts mid-week only asks for its share of that week.
+    // A goal that starts mid-week, or a break, only asks for a share of that week.
     if ((goal.period === 'week' || goal.period === 'month') && active < total) {
       target = Math.round(target * active / total);
       if (last.targetOp !== 'max') target = Math.max(1, target);
@@ -156,8 +163,12 @@ var Rules = (function () {
     } else {
       status = couldReach(target) ? 'unknown' : 'missed';
     }
+    if (!active && goal.period !== 'year') {
+      status = 'paused';
+      target = 0;
+    }
     return {
-      count: count, target: target, targetOp: last.targetOp, unknown: unknown,
+      count: count, days: done, target: target, targetOp: last.targetOp, unknown: unknown,
       status: status, start: range.start, end: range.end
     };
   }
@@ -168,7 +179,7 @@ var Rules = (function () {
    * "yes" is not an achievement there.
    */
   function dayShare(goals, date, data) {
-    if (date > data.today) return null;
+    if (date > data.today || isPaused(date, data)) return null;
     var met = 0, total = 0;
     activeGoals(goals, date).forEach(function (g) {
       if (g.targetOp === 'max') return;
@@ -189,10 +200,11 @@ var Rules = (function () {
     if (first < year + '-01-01') first = year + '-01-01';
     if (end > year + '-12-31') end = year + '-12-31';
     if (end > data.today) end = data.today;
-    var out = { met: 0, missed: 0, unknown: 0, open: 0, current: null };
+    var out = { met: 0, missed: 0, unknown: 0, open: 0, paused: 0, count: 0, current: null };
     for (var d = first; d <= end;) {
       var p = progress(goal, goals, d, data);
       out[p.status]++;
+      out.count += p.count;
       out.current = p;
       d = addDays(p.end, 1);
     }
@@ -202,7 +214,7 @@ var Rules = (function () {
   return {
     setFields: setFields, METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS,
     addDays: addDays, daysBetween: daysBetween, weekday: weekday, periodRange: periodRange,
-    inWindow: inWindow, sportMatches: sportMatches, activeGoals: activeGoals,
+    inWindow: inWindow, sportMatches: sportMatches, activeGoals: activeGoals, isPaused: isPaused,
     dayResult: dayResult, progress: progress, dayShare: dayShare, yearSummary: yearSummary
   };
 })();

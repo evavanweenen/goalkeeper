@@ -1,10 +1,10 @@
 # Goalkeeper
 
-A phone page for your yearly goals. Tick off habits yourself, and let Oura and Garmin fill in sleep, bedtimes, steps and sports.
+Make an agreement with yourself. Choose concrete goals for the year, check in every day, and see what you really do. Oura and Garmin can fill in sleep, bedtimes, steps and sports.
 
 Everyone runs their own private copy. It lives in your own Google account, stores everything in a Google Sheet you own, and needs no server.
 
-<img src="docs/day.png" width="300" alt="The day screen with six example goals">
+<img src="docs/day.png" width="300" alt="The Today screen with example goals">
 
 The data in the picture is made up.
 
@@ -29,12 +29,12 @@ If you are used to a terminal, you can [upload the files with clasp](#uploading-
 
 ### 3. Connect your data
 
-In the app, go to **Goals > Connections**.
+In the app, open the settings with the gear at the top right.
 
 - **Oura:** create your own application in the [Oura developer portal](https://developer.ouraring.com/applications), using the redirect address shown in the app. If it asks which data the application may use, allow daily, workout, session, tag, SpO2, stress and heart health. If it asks for a website, privacy policy and terms, you can use the pages of this repository as long as you run the app unchanged.
 - **Garmin:** create a [personal API key](https://connect.garmin.com/app/settings/personalApiToken), preferably valid for one year.
 
-Under **Choose what to import** you can switch groups of data on and off. Weight, food and water, menstrual cycle and Oura tags are off until you switch them on. Then choose **Import history** to fetch older days. Never share your keys, and don't post them in an issue.
+Under **What to import** you can switch groups of data on and off. Weight, food and water, menstrual cycle and Oura tags are off until you switch them on. Then choose **Import history** to fetch older days. Never share your keys, and don't post them in an issue.
 
 If the page won't open while several Google accounts are signed in, use a browser profile where only the account that owns the Sheet is signed in.
 
@@ -45,13 +45,16 @@ If the page won't open while several Google accounts are signed in, use a browse
 - If both Oura and Garmin are connected, sport goals count the Garmin activities, so that nothing counts twice.
 - A night counts for the day you wake up on, as in Oura. A crown is a score of 85 or higher.
 - If a goal starts in the middle of a week or month, that first period asks for a smaller share.
+- Ill or on holiday? **Take a break** pauses your goals. Those days don't count, and a week or month with a break asks for a smaller share.
+- The app suggests an icon for each goal from its name. Tap the icon while editing the goal to choose another.
+- The page follows the light or dark setting of your phone.
 - The Garmin key lasts at most a year. You get an email 14, 7 and 1 days before it expires.
 - You may reorder columns and add your own in the Sheet, but keep the existing column names.
 - The Oura and Garmin keys are stored in your private script settings, not in the Sheet.
 
 ## Changing the app
 
-`src/` is what runs at Google: `.gs` files are the server part, `.html` files the page. `Rules.html` decides when a goal is met, and `Fields.gs` lists everything that can be imported.
+`src/` is what runs at Google: `.gs` files are the server part, `.html` files the page. `Rules.html` decides when a goal is met, `Fields.gs` lists everything that can be imported, and `Icons.html` holds the icons.
 
 With a recent version of [Node](https://nodejs.org) installed:
 
@@ -74,4 +77,4 @@ Then run `setup` as described above. To use a project you already have, first cr
 
 ## Privacy and terms
 
-See the [privacy policy](PRIVACY.md) and [terms of service](TERMS.md). Goalkeeper is an independent project and is not affiliated with Oura, Garmin or Google. The code is available under the [MIT license](LICENSE).
+See the [privacy policy](PRIVACY.md) and [terms of service](TERMS.md). Goalkeeper is an independent project and is not affiliated with Oura, Garmin or Google. The code is available under the [MIT license](LICENSE). The icons are from [Phosphor](https://phosphoricons.com), also under the MIT license.

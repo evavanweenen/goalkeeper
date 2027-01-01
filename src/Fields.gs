@@ -99,7 +99,7 @@ var TABLES = {
   Goals: {
     key: ['id'],
     columns: ['id', 'series', 'name', 'rule', 'metric', 'op', 'a', 'b', 'minMinutes',
-      'target', 'targetOp', 'period', 'from', 'to'],
+      'target', 'targetOp', 'period', 'from', 'to', 'icon'],
     numbers: ['minMinutes', 'target']
   },
   Checkins: { key: ['date', 'series'], columns: ['date', 'series', 'goal', 'answer'], numbers: ['answer'] },
@@ -117,6 +117,7 @@ var TABLES = {
     later: true // created when there is something to put in it
   },
   Oura_Tags: { key: ['id'], columns: ['id', 'date', 'end_date', 'tag', 'comment'], numbers: [], later: true },
+  Breaks: { key: ['id'], columns: ['id', 'from', 'to'], numbers: [], later: true }, // no end date: still going on
   Log: { key: ['time'], columns: ['time', 'source', 'status', 'message'], numbers: [] }
 };
 FIELDS.forEach(function (f) {

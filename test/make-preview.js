@@ -16,14 +16,14 @@ ${read('fake-google.js')}
   };
   const { services, state } = fakeGoogle();
   const api = new Function(...Object.keys(services), ${JSON.stringify(server).replace(/<\//g, '<\\/')} +
-    '\\nreturn { getYear, getStatus, saveAnswer, saveGoal, stopGoal, deleteGoal, copyGoals, importNow, importHistory, connectOura, connectGarmin, saveGroups, approveOura, setup, upsert_, addDays_ };')(...Object.values(services));
+    '\\nreturn { getYear, getStatus, saveAnswer, saveGoal, stopGoal, deleteGoal, copyGoals, importNow, importHistory, connectOura, connectGarmin, saveGroups, approveOura, saveBreak, endBreak, deleteBreak, setup, upsert_, addDays_ };')(...Object.values(services));
   api.setup();
   state.respond = () => [200, { data: [] }];
-  Object.assign(state.props, { OURA_CLIENT_ID: 'x', GARMIN_KEY: 'k', GARMIN_FROM: '2027-01-01', GARMIN_THROUGH: '2027-06-10', DENIED_Oura: 'blood oxygen, workouts', LAST_IMPORT: String(Date.now() - 12 * 60000) });
+  Object.assign(state.props, { OURA_CLIENT_ID: 'x', GARMIN_KEY: 'k', GARMIN_FROM: '2027-01-01', GARMIN_THROUGH: '2027-06-10', DENIED_Oura: 'blood oxygen, workouts', GARMIN_KEY_EXPIRES: "2028-01-01", LAST_IMPORT: String(Date.now() - 12 * 60000) });
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const G = (id, name, o) => ({ id, series: id, name, rule: 'manual', metric: '', op: 'min', a: '', b: '', minMinutes: null, target: 1, targetOp: 'min', period: 'day', from: '2027-01-01', to: '2027-12-31', ...o });
-  api.upsert_('Goals', [
+  if (!location.hash.includes('empty')) api.upsert_('Goals', [
     G('g1', 'Breakfast', { period: 'week', target: 5 }),
     G('g2', 'In bed on time', { rule: 'time', metric: 'bedtime', a: '21:45', b: '23:15', period: 'week', target: 5 }),
     G('g3', 'Sleep crowns', { rule: 'value', metric: 'sleep_score', a: '85', period: 'year', target: 150 }),

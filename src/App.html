@@ -3,7 +3,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var years = {};       // loaded data per year
   var loading = {};
-  var goals = [], status = {};
+  var goals = [], breaks = [], status = {};
   var today = localToday();
   var state = { tab: 'day', date: today, year: +today.slice(0, 4), goalYear: +today.slice(0, 4) };
 
@@ -31,6 +31,7 @@
       Rules.setFields(d.fields);
       years[year] = d;
       if (goalsTime < asked) goals = d.goals;
+      if (breaksTime < asked) breaks = d.breaks;
       status = d.status;
       render();
     }).catch(function (e) {
@@ -55,7 +56,7 @@
   function dataFor(year) {
     var d = years[year];
     return d && {
-      today: today, checkins: d.checkins, days: d.days, activities: d.activities,
+      today: today, checkins: d.checkins, days: d.days, activities: d.activities, breaks: breaks,
       sportsFrom: status.sportsFrom, sportsThrough: status.sportsThrough
     };
   }
@@ -66,12 +67,13 @@
   }
 
   // Answers are saved one after the other, so quick taps cannot overtake each other.
-  var pending = {}, saved = {}, goalsTime = 0, queue = Promise.resolve();
+  var pending = {}, saved = {}, goalsTime = 0, breaksTime = 0, queue = Promise.resolve();
   function answer(goal, date, value) {
     var key = date + '|' + goal.series;
     var before = pending[key] ? pending[key].before : ((years[+date.slice(0, 4)].checkins[date] || {})[goal.series]);
     var item = pending[key] = { date: date, series: goal.series, answer: value, before: before };
     everyYear(function (d) { setLocal(d, date, goal.series, value); });
+    state.edit = null;
     render();
     queue = queue.then(function () {
       if (pending[key] !== item) return; // a newer tap replaces this one
@@ -108,6 +110,11 @@
     return new Intl.DateTimeFormat('en-GB', options).format(new Date(date + 'T00:00:00Z'));
   }
   function long(date) { return fmt(date, { day: 'numeric', month: 'long', year: 'numeric' }); }
+  function short(date) { return fmt(date, { day: 'numeric', month: 'long' }); }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function num(n) { return Number(n).toLocaleString('en-GB', { maximumFractionDigits: 2 }); }
+  function times(n) { return n === 1 ? 'once' : n === 2 ? 'twice' : num(n) + ' times'; }
+  function plural(n, word) { return num(n) + ' ' + word + (n === 1 ? '' : 's'); }
   function toast(text) {
     var t = $('toast');
     t.textContent = text;
@@ -117,7 +124,6 @@
     clearTimeout(toast.timer);
     toast.timer = setTimeout(function () { t.hidePopover(); }, 8000);
   }
-  function level(share) { return share === null ? '' : share === 0 ? 'l0' : share < 0.5 ? 'l1' : share < 1 ? 'l2' : 'l3'; }
   function newest(list) { // one row per goal: its latest version
     var by = {};
     list.forEach(function (g) { if (!by[g.series] || g.from > by[g.series].from) by[g.series] = g; });
@@ -131,58 +137,106 @@
     return Math.floor(m / 60) + ' h ' + ('0' + m % 60).slice(-2) + ' min';
   }
 
+  // ---------- icons ----------
+  function icon(name) { return '<svg class="i" aria-hidden="true"><use href="#i-' + name + '"></use></svg>'; }
+  function tile(name, theme) { return '<span class="tile ' + theme + '">' + icon(name) + '</span>'; }
+
+  /** The icons you can choose for a goal, per colour theme. */
+  var ICONS = {
+    sleep: ['moon-stars', 'bed', 'alarm'],
+    gold: ['crown-simple', 'smiley', 'piggy-bank'],
+    sport: ['person-simple-run', 'bicycle', 'barbell', 'person-simple-swim', 'person-simple-tai-chi', 'mountains', 'soccer-ball', 'tennis-ball'],
+    move: ['sneaker-move', 'person-simple-walk', 'lightning', 'armchair', 'tree', 'device-mobile-slash', 'game-controller'],
+    food: ['coffee', 'fork-knife', 'carrot', 'orange-slice', 'fish', 'cookie', 'drop'],
+    heart: ['heartbeat', 'heart', 'scales', 'wine', 'beer-stein', 'cigarette-slash', 'pill', 'tooth', 'shower'],
+    mind: ['flower-lotus', 'brain', 'book-open', 'wind', 'music-notes', 'paint-brush', 'translate', 'pencil-line'],
+    home: ['users-three', 'house-line', 'broom', 'plant', 'target']
+  };
+  // Words in a goal's name that suggest an icon; the first match wins.
+  var WORDS = [
+    [/crown/i, 'crown-simple'], [/phone|screen|scroll|handy|telefoon/i, 'device-mobile-slash'], [/gam(e|ing)/i, 'game-controller'],
+    [/breakfast|frühstück|ontbijt|coffee|\btea\b/i, 'coffee'], [/alcohol|wine/i, 'wine'], [/beer|bier/i, 'beer-stein'], [/smok|cigar|vap/i, 'cigarette-slash'],
+    [/water|drink/i, 'drop'], [/vegetable|veggie|vegan|salad/i, 'carrot'], [/fruit/i, 'orange-slice'], [/fish/i, 'fish'], [/sugar|sweet|snack|cookie|chocolate/i, 'cookie'],
+    [/meditat|mindful/i, 'flower-lotus'], [/breath/i, 'wind'], [/yoga|pilates|stretch/i, 'person-simple-tai-chi'], [/swim/i, 'person-simple-swim'],
+    [/\brun|jog/i, 'person-simple-run'], [/cycl|bike|bicycle/i, 'bicycle'], [/gym|strength|weights|workout|push.?up/i, 'barbell'], [/hik|climb|boulder/i, 'mountains'],
+    [/football|soccer/i, 'soccer-ball'], [/tennis|padel/i, 'tennis-ball'], [/walk/i, 'person-simple-walk'], [/step/i, 'sneaker-move'], [/outside|nature|fresh air/i, 'tree'],
+    [/wake|woke|get up|got up|alarm/i, 'alarm'], [/\bbed/i, 'bed'], [/sleep|nap/i, 'moon-stars'], [/vitamin|pill|medic/i, 'pill'], [/teeth|tooth|floss/i, 'tooth'], [/shower/i, 'shower'],
+    [/read|book/i, 'book-open'], [/journal|diary|write/i, 'pencil-line'], [/music|piano|guitar|sing/i, 'music-notes'], [/draw|paint|creat/i, 'paint-brush'],
+    [/language|dutch|german|english|french|spanish|learn|study/i, 'translate'], [/save|saving|money|spend/i, 'piggy-bank'], [/clean|tidy|laundry/i, 'broom'],
+    [/friend|family|call|social/i, 'users-three'], [/plant|garden/i, 'plant'], [/cook|eat|lunch|dinner|meal/i, 'fork-knife'], [/weight/i, 'scales']
+  ];
+  var SPORT_ICONS = { running: 'person-simple-run', cycling: 'bicycle', swimming: 'person-simple-swim', strength: 'barbell', yoga: 'person-simple-tai-chi',
+    pilates: 'person-simple-tai-chi', walking: 'person-simple-walk', climbing: 'mountains', rowing: 'heartbeat', any: 'heartbeat' };
+  var GROUP_ICONS = { sleep: 'moon-stars', recovery: 'heartbeat', activity: 'lightning', workouts: 'flower-lotus', weight: 'scales', food: 'fork-knife' };
+
+  function goalIcon(g) {
+    if (g.icon) return g.icon;
+    for (var i = 0; i < WORDS.length; i++) if (WORDS[i][0].test(g.name)) return WORDS[i][1];
+    if (g.rule === 'activity') return SPORT_ICONS[g.metric] || 'heartbeat';
+    var f = Rules.METRICS[g.metric] || Rules.TIMES[g.metric];
+    if (!f || g.rule === 'manual') return 'target';
+    if (f.time) return /wake/.test(f.id) ? 'alarm' : 'bed';
+    if (/steps/.test(f.id)) return 'sneaker-move';
+    return f.id === 'sleep_score' && +g.a >= 85 ? 'crown-simple' : GROUP_ICONS[f.group] || 'target';
+  }
+  function theme(name) {
+    return Object.keys(ICONS).filter(function (t) { return ICONS[t].indexOf(name) >= 0; })[0] || 'home';
+  }
+  function goalTile(g) { var n = goalIcon(g); return tile(n, theme(n)); }
+
+  // ---------- describing goals ----------
   function sportLabel(s) { return Rules.SPORTS[s] ? Rules.SPORTS[s].label : s.replace(/_/g, ' '); }
   function metricLabel(id) {
     var m = Rules.METRICS[id] || Rules.TIMES[id];
     return m ? m.label + (m.source === 'Garmin' ? ' (Garmin)' : '') : id;
   }
   function unit(id) { var m = Rules.METRICS[id]; return m && m.unit ? ' ' + m.unit : ''; }
-  function num(n) { return Number(n).toLocaleString('en-GB', { maximumFractionDigits: 2 }); }
 
   function describe(g) {
-    var what = '';
-    if (g.rule === 'sum') {
-      return metricLabel(g.metric) + ', ' + (g.targetOp === 'max' ? 'at most ' : 'at least ') + num(g.target) + unit(g.metric) + ' per ' + g.period;
-    }
-    if (g.rule === 'value') {
-      what = metricLabel(g.metric) + (g.op === 'max' ? ' at most ' : ' at least ') + num(g.a) + unit(g.metric);
-    } else if (g.rule === 'time') {
-      what = metricLabel(g.metric) + ' between ' + g.a + ' and ' + g.b;
-    } else if (g.rule === 'activity') {
-      what = sportLabel(g.metric) + (g.minMinutes ? ', at least ' + g.minMinutes + ' min' : '');
-    }
-    var often = g.period === 'day' && g.target === 1 && g.targetOp !== 'max' ? 'every day'
-      : (g.targetOp === 'max' ? 'at most ' : '') + g.target + '× per ' + g.period;
-    return what ? what + ', ' + often : often.charAt(0).toUpperCase() + often.slice(1);
+    var most = g.targetOp === 'max', what = '';
+    if (g.rule === 'sum') return metricLabel(g.metric) + ', ' + (most ? 'at most ' : '') + num(g.target) + unit(g.metric) + ' a ' + g.period;
+    if (g.rule === 'value') what = metricLabel(g.metric) + (g.op === 'max' ? ' at most ' : ' at least ') + num(g.a) + unit(g.metric);
+    if (g.rule === 'time') what = metricLabel(g.metric) + ' between ' + g.a + ' and ' + g.b;
+    if (g.rule === 'activity') what = sportLabel(g.metric) + (g.minMinutes ? ', at least ' + g.minMinutes + ' min' : '');
+    var often = g.period === 'day' && g.target === 1 && !most ? 'every day' : (most ? 'at most ' : '') + times(g.target) + ' a ' + g.period;
+    return what ? what + ', ' + often : cap(often);
   }
 
-  function measured(g, r) {
+  function measured(g, r, date) {
     if (g.rule === 'manual') return '';
     if (g.rule === 'activity') {
       if (r.value && r.value.length) return r.value.map(function (a) {
-        return esc(a.name || sportLabel(a.type)) + (a.minutes ? ' (' + a.minutes + ' min)' : '');
-      }).join(', ');
-      return r.value ? 'No activity' : 'No sports data yet';
+        return esc(a.name || cap(sportLabel(a.type))) + (a.minutes ? ', ' + a.minutes + ' min' : '');
+      }).join('<br>');
+      if (!r.value) return date === today ? 'Nothing yet today' : 'No sports data';
+      return g.period === 'day' ? 'No activity' : 'A rest day. Those count too';
     }
-    if (r.value === null) return 'No data yet';
-    if (g.rule === 'time') return esc(metricLabel(g.metric)) + ' at ' + esc(r.value);
+    if (r.value === null) return date === today ? 'No data yet' : 'No data';
+    if (g.rule === 'time') return 'At ' + esc(r.value);
     var m = Rules.METRICS[g.metric] || {};
-    if (m.crown && r.value >= 85) return m.label + ' ' + r.value + ' <span class="crown">♛ crown</span>';
-    return esc(metricLabel(g.metric)) + ': ' + (m.unit === 'h' ? hoursText(r.value) : num(r.value) + unit(g.metric));
+    if (m.crown && r.value >= 85) return 'Score ' + r.value + ', a crown!';
+    if (m.crown) return 'Score ' + r.value + (date === today && m.running ? ' so far' : '');
+    return (m.unit === 'h' ? hoursText(r.value) : num(r.value) + unit(g.metric)) + (date === today && m.running ? ' so far' : '');
   }
 
-  function periodText(p, g) {
-    var period = g.period;
-    var when = period === 'year' ? 'this year' : period === 'month' ? 'this month' : 'this week';
-    if (p.end < today) when = 'that ' + period;
-    return amount(p, g) + ' ' + when;
+  /** Says what you did first, and only then what you were aiming for. */
+  function progressText(p, g) {
+    var over = p.end < today, when = (over ? 'that ' : 'this ') + g.period, most = p.targetOp === 'max';
+    if (p.status === 'paused') return 'Taking a break';
+    var goal = ', aiming for ' + num(p.target) + (g.rule === 'sum' ? unit(g.metric) : '') + (most ? ' at most' : '');
+    if (g.rule === 'sum') return num(p.count) + unit(g.metric) + ' ' + when + goal;
+    var did = p.count ? cap(times(p.count)) + ' ' + when : (over ? 'Not ' : 'Not yet ') + when;
+    if (!most && p.count >= p.target) return did + (over ? ', as you planned' : '. Done for ' + when + '!');
+    return did + goal;
   }
-  function amount(p, g) {
-    return num(p.count) + ' of ' + (p.targetOp === 'max' ? 'at most ' : '') + num(p.target) + (g.rule === 'sum' ? unit(g.metric) : '');
-  }
-  function bar(p) {
-    var w = p.target ? Math.min(100, p.count / p.target * 100) : (p.count ? 100 : 0);
-    return '<div class="bar ' + p.status + '"><i style="width:' + w + '%"></i></div>';
+  function bar(part) { return '<span class="bar"><b style="width:' + Math.max(0, Math.min(100, part * 100)) + '%"></b></span>'; }
+  /** Small goals get one block per time, others a bar. */
+  function meter(p, g) {
+    if (p.status === 'paused' || !p.target) return '';
+    if (g.rule === 'sum' || p.target > 7) return bar(p.count / p.target);
+    var html = '<span class="pips">';
+    for (var i = 0; i < p.target; i++) html += '<b' + (i < p.count ? ' class="f"' : '') + '></b>';
+    return html + '</span>';
   }
 
   // ---------- screens ----------
@@ -196,53 +250,112 @@
       load(needed);
       return;
     }
-    $('main').innerHTML = { day: dayScreen, overview: overviewScreen, goals: goalsScreen }[state.tab]();
+    $('main').innerHTML = { day: dayScreen, overview: overviewScreen, goals: goalsScreen, settings: settingsScreen }[state.tab]();
+  }
+
+  function iconButton(action, name, label, extra) {
+    return '<button class="ib" data-do="' + action + '"' + (extra || '') + ' aria-label="' + label + '">' + icon(name) + '</button>';
+  }
+  var GEAR = iconButton('tab', 'gear-six', 'Settings', ' data-tab="settings"');
+  function head(left, title, right) { return '<header>' + (left || '<span class="ib blank"></span>') + title + (right || '<span class="ib blank"></span>') + '</header>'; }
+  function yearHead(year, action) {
+    return head('', '<div class="year">' + iconButton(action, 'caret-left', 'Previous year', ' data-by="-1"') + '<h1>' + year + '</h1>' +
+      iconButton(action, 'caret-right', 'Next year', ' data-by="1"') + '</div>', GEAR);
   }
 
   function notices() {
     var list = (status.problems || []).slice();
     if (status.garminDaysLeft !== null && status.garminDaysLeft <= 14) {
-      list.push(status.garminDaysLeft < 0 ? 'Your Garmin key has expired. Add a new one under Goals.'
-        : 'Your Garmin key expires in ' + status.garminDaysLeft + ' days. Add a new one under Goals.');
+      list.push(status.garminDaysLeft < 0 ? 'Your Garmin key has expired. You can add a new one in the settings.'
+        : 'Your Garmin key expires in ' + plural(status.garminDaysLeft, 'day') + '. You can add a new one in the settings.');
     }
-    return list.map(function (t) { return '<div class="notice">' + esc(t) + '</div>'; }).join('');
+    return list.map(function (t) { return '<div class="note">' + icon('gear-six') + '<div>' + esc(t) + '</div></div>'; }).join('');
+  }
+
+  function week(date, data) {
+    var monday = Rules.addDays(date, -Rules.weekday(date)), html = '<div class="week">';
+    'Mo Tu We Th Fr Sa Su'.split(' ').forEach(function (name, i) {
+      var d = Rules.addDays(monday, i), share = Rules.dayShare(goals, d, data);
+      html += '<button data-do="open" data-date="' + d + '"' + (d > today ? ' disabled' : '') + (d === date ? ' aria-current="date"' : '') +
+        ' aria-label="' + long(d) + (share === null ? '' : ', ' + Math.round(share * 100) + '% of goals met') + '" class="' + (share === 1 ? 'full' : '') + '">' +
+        name + '<em style="--p:' + Math.round((share || 0) * 100) + '">' + +d.slice(8) + '</em></button>';
+    });
+    return html + '</div>';
   }
 
   function dayScreen() {
     var date = state.date, data = dataFor(+date.slice(0, 4));
     var name = date === today ? 'Today' : date === Rules.addDays(today, -1) ? 'Yesterday' : fmt(date, { weekday: 'long' });
+    var html = head(iconButton('calendar', 'calendar-dots', 'Choose a day'),
+      '<button class="title" data-do="calendar"><h1>' + name + '</h1> <span>' + short(date) + '</span></button>', GEAR) +
+      week(date, data) + '<div class="pane" id="pane">' + notices();
+
     var active = Rules.activeGoals(goals, date);
-    var html = '<div class="head">' +
-      '<button class="arrow" data-do="move" data-by="-1" aria-label="Previous day">‹</button>' +
-      '<button class="title" data-do="calendar"><b>' + name + '</b><span class="soft">' + long(date) + ' ▾</span></button>' +
-      '<button class="arrow" data-do="move" data-by="1" aria-label="Next day"' + (date >= today ? ' disabled' : '') + '>›</button></div>' +
-      notices() + '<div class="pane" id="pane">';
-    if (!active.length) {
-      var upcoming = goals.some(function (g) { return g.from > date; });
-      html += '<div class="empty"><p>' + (upcoming ? 'Your goals start later.' : 'No goals on this day.') + '</p>' +
-        '<button class="primary" data-do="tab" data-tab="goals">' + (upcoming ? 'See goals' : 'Set up goals') + '</button></div>';
+    if (!active.length) return html + emptyDay(date) + '</div>';
+
+    var paused = Rules.isPaused(date, data);
+    if (paused) {
+      html += '<div class="note calm">' + icon('island') + '<div><strong>You’re taking a break</strong>These days don’t count. Anything you do is a bonus.</div>' +
+        (date === today ? '<button class="pill go" data-do="end-break">I’m back</button>' : '') + '</div>';
+    } else if (date === today && Rules.weekday(today) === 0) {
+      html += mondayNote(data);
     }
-    active.forEach(function (g) {
-      var r = Rules.dayResult(g, date, data), text = measured(g, r);
-      // A rest day is not a "no" for a goal such as "run 3 times a week".
-      var rest = g.rule === 'activity' && g.period !== 'day' && !r.changed && r.met === false;
-      html += '<div class="card"><div class="goal"><div class="text"><div class="name">' + esc(g.name) + '</div>' +
-        (text ? '<div class="soft">' + text + '</div>' : '') +
-        (r.changed ? '<button class="link" data-do="clear" data-id="' + esc(g.id) + '">Changed by you. Undo</button>' : '') +
-        '</div>' + (g.rule === 'sum' ? '' : '<div class="answers' + (g.targetOp === 'max' ? ' limit' : '') + '" role="group" aria-label="' + esc(g.name) + '">' +
-        '<button class="yes' + (r.met === true ? ' on' : '') + '" data-do="answer" data-value="1" data-id="' + esc(g.id) +
-        '" aria-label="Yes" aria-pressed="' + (r.met === true) + '">✓</button>' +
-        '<button class="no' + (r.met === false && !rest ? ' on' : '') + '" data-do="answer" data-value="0" data-id="' + esc(g.id) +
-        '" aria-label="No" aria-pressed="' + (r.met === false && !rest) + '">✕</button></div>') + '</div>';
-      if (g.period !== 'day') {
-        var p = Rules.progress(g, goals, date, data);
-        html += bar(p) + '<div class="soft">' + periodText(p, g) + '</div>';
-      }
-      html += '</div>';
-    });
+    var mine = active.filter(function (g) { return g.rule === 'manual'; });
+    var auto = active.filter(function (g) { return g.rule !== 'manual'; });
+    function list(title, items) {
+      return items.length ? '<h2>' + title + '</h2><div class="list">' + items.map(function (g) { return goalCard(g, date, data); }).join('') + '</div>' : '';
+    }
+    html += list(date === today ? 'How was your day?' : 'How was this day?', mine) + list('Filled in for you', auto);
+    if (date === today && !paused) html += '<button class="quiet" data-do="break">' + icon('island') + 'Ill, or on holiday? Take a break</button>';
     return html + '</div>';
   }
 
+  function emptyDay(date) {
+    var later = goals.some(function (g) { return g.from > date; }), before = goals.length && !later;
+    return '<div class="empty"><span class="big">' + icon('handshake') + '</span><p>' +
+      (later ? 'Your goals start later.' : before ? 'No goals on this day.' : 'What would you like to do this year?') + '</p>' +
+      (goals.length ? '<button class="primary" data-do="tab" data-tab="goals">See my goals</button>'
+        : '<button class="primary" data-do="add">Choose my first goal</button>') + '</div>';
+  }
+
+  /** A friendly look back: only what you did do. */
+  function mondayNote(data) {
+    var sunday = Rules.addDays(today, -1), did = [];
+    newest(Rules.activeGoals(goals, sunday)).forEach(function (g) {
+      if (g.targetOp === 'max' || g.rule === 'sum') return;
+      var week = Object.assign({}, g, { period: 'week' }), p = Rules.progress(week, goals, sunday, data);
+      if (p.count) did.push({ n: p.count, text: esc(g.name) + ' ' + times(p.count) });
+    });
+    did.sort(function (a, b) { return b.n - a.n; });
+    return '<div class="note">' + icon('sun') + '<div><strong>A new week, a fresh start</strong>' +
+      (did.length ? 'Last week: ' + did.slice(0, 3).map(function (x) { return x.text; }).join(', ') + '. ' : '') + 'Pick up where you like.</div></div>';
+  }
+
+  function goalCard(g, date, data) {
+    var r = Rules.dayResult(g, date, data), key = date + '|' + g.series, most = g.targetOp === 'max';
+    var asking = state.edit === key || (g.rule === 'manual' && r.met === null), id = ' data-id="' + esc(g.id) + '"';
+    var p = g.period === 'day' ? null : Rules.progress(g, goals, date, data), text = measured(g, r, date);
+    var html = '<div class="goal">' + goalTile(g) + '<div class="t"><strong>' + esc(g.name) + '</strong>' +
+      (text ? '<small>' + text + '</small>' : '') + (p ? meter(p, g) + '<small>' + progressText(p, g) + '</small>' : '') +
+      (r.changed && !asking ? '<small>Changed by you</small>' : '');
+    if (asking) {
+      html += '<div class="ask" role="group" aria-label="' + esc(g.name) + '">' + [0, 1].map(function (v) {
+        var on = r.met === !!v;
+        return '<button class="pill' + (v && !most ? ' go' : '') + (on ? ' on' : '') + '" data-do="answer" data-value="' + v + '"' + id + ' aria-pressed="' + on + '">' +
+          (on ? icon('check') : '') + (v ? 'Yes' : most ? 'No' : 'Not today') + '</button>';
+      }).join('') + (r.changed ? '<button class="pill" data-do="clear"' + id + '>Use measured value</button>' : '') + '</div>';
+    }
+    html += '</div>';
+    if (!asking && g.rule !== 'sum') {
+      var good = most ? r.met === false : r.met === true;
+      var said = r.met === null ? '' : r.met ? 'Yes' : most ? 'No' : g.rule === 'manual' ? 'Not today' : '';
+      html += '<button class="state' + (good ? ' y' : said ? ' said' : '') + '" data-do="change" data-key="' + esc(key) + '" aria-label="' + esc(g.name) + ': ' +
+        (said || 'no answer') + '. Change">' + (good ? icon('check') : said || icon('pencil-simple-line')) + '</button>';
+    }
+    return html + '</div>';
+  }
+
+  function level(share) { return share === null ? 'no' : share === 0 ? 'l0' : share < 0.5 ? 'l1' : share < 1 ? 'l2' : 'l3'; }
   function monthGrid(year, month, data, picker) {
     var first = year + '-' + ('0' + month).slice(-2) + '-01', range = Rules.periodRange('month', first);
     var html = '<div class="grid' + (picker ? ' picker' : '') + '">';
@@ -252,109 +365,173 @@
       var share = data ? Rules.dayShare(goals, d, data) : null;
       html += '<button data-do="open" data-date="' + d + '" class="' + level(share) + (d === today ? ' now' : '') +
         (picker && d === state.date ? ' chosen' : '') + '"' + (d > today ? ' disabled' : '') + ' aria-label="' + long(d) +
-        (share === null ? '' : ', ' + Math.round(share * 100) + '% met') + '">' + (picker ? +d.slice(8) : '') + '</button>';
+        (share === null ? '' : ', ' + Math.round(share * 100) + '% of goals met') + '">' + (picker ? +d.slice(8) : '') + '</button>';
     }
     return html + '</div>';
-  }
-
-  function yearHead(year, action) {
-    return '<div class="head"><button class="arrow" data-do="' + action + '" data-by="-1" aria-label="Previous year">‹</button>' +
-      '<h1>' + year + '</h1><button class="arrow" data-do="' + action + '" data-by="1" aria-label="Next year">›</button></div>';
   }
 
   function overviewScreen() {
     var year = state.year, data = dataFor(year), mine = newest(inYear(year));
     var html = yearHead(year, 'year');
-    if (!mine.length) html += '<p class="empty">No goals in ' + year + '.</p>';
-    else html += '<h2 style="margin-top:0">Progress</h2>';
-    mine.forEach(function (g) {
-      if (g.from > today) {
-        html += '<div class="card"><div class="name">' + esc(g.name) + '</div><div class="soft">Starts ' + long(g.from) + '</div></div>';
-        return;
-      }
-      var s = Rules.yearSummary(g, goals, year, data), p = s.current, text, side;
-      if (g.period === 'year') {
-        text = amount(p, g);
-        side = pace(g, p);
-      } else {
-        var done = s.met + s.missed + s.unknown + (g.period === 'day' ? 0 : s.open);
-        text = s.met + ' of ' + done + ' ' + g.period + (done === 1 ? '' : 's') + ' met';
-        side = g.period === 'day' || p.end < today ? '' : periodText(p, g);
-        if (s.unknown) side += (side ? ' · ' : '') + s.unknown + ' without enough data';
-        p = { target: done, count: s.met, status: '' };
-      }
-      html += '<div class="card"><div class="row"><b>' + esc(g.name) + '</b><span>' + text + '</span></div>' + bar(p) +
-        '<div class="soft">' + side + '</div></div>';
-    });
-    html += '<h2>Every day</h2><div class="legend soft"><span><i style="background:var(--h3)"></i>All met</span>' +
-      '<span><i style="background:var(--h2)"></i>Half or more</span><span><i style="background:var(--h1)"></i>Under half</span>' +
-      '<span><i style="background:var(--h0)"></i>None</span><span><i style="background:var(--none)"></i>No data</span></div><div class="months">';
-    for (var m = 1; m <= 12; m++) {
+    if (!mine.length) return html + '<div class="empty"><span class="big">' + icon('chart-bar') + '</span><p>No goals in ' + year + '.</p></div>';
+    if (year > +today.slice(0, 4)) return html + '<div class="empty"><span class="big">' + icon('sun-horizon') + '</span><p>' + year + ' is still to come.</p></div>';
+
+    var last = year === +today.slice(0, 4) ? today : year + '-12-31', tracked = 0, full = 0, crowns = 0;
+    for (var d = year + '-01-01'; d <= last; d = Rules.addDays(d, 1)) {
+      var share = Rules.dayShare(goals, d, data);
+      if (share !== null) tracked++;
+      if (share === 1) full++;
+      if ((data.days[d] || {}).sleep_score >= 85) crowns++;
+    }
+    html += '<div class="sum"><div><em>' + tracked + '</em>' + (tracked === 1 ? 'day' : 'days') + ' tracked</div><div><em>' + full + '</em>' + (full === 1 ? 'day' : 'days') + ' with all goals</div>' +
+      (crowns ? '<div><em>' + crowns + '</em>sleep ' + (crowns === 1 ? 'crown' : 'crowns') + '</div>' : '') + '</div><h2>What you did</h2><div class="list">';
+    mine.forEach(function (g) { html += progressCard(g, year, data); });
+    html += '</div><h2>Every day</h2><div class="legend"><span><i class="l3"></i>All goals</span><span><i class="l2"></i>Half or more</span>' +
+      '<span><i class="l1"></i>Some</span><span><i class="l0"></i>None</span><span><i class="no"></i>No data or a break</span></div><div class="months">';
+    for (var m = 1; m <= +last.slice(5, 7); m++) {
       html += '<div><h3>' + fmt(year + '-' + ('0' + m).slice(-2) + '-01', { month: 'long' }) + '</h3>' + monthGrid(year, m, data) + '</div>';
     }
     return html + '</div>';
   }
 
-  /** For yearly targets: where you would be if you spread them evenly. */
-  function pace(g, p) {
-    if (p.targetOp === 'max' || p.end < today) return '';
-    if (p.count >= p.target) return 'Reached';
+  function progressCard(g, year, data) {
+    function row(right, part, text) {
+      return '<div class="goal">' + goalTile(g) + '<div class="t"><span class="sp"><strong>' + esc(g.name) + '</strong><strong>' + right + '</strong></span>' +
+        (part === null ? '' : bar(part)) + '<small>' + text + '</small></div></div>';
+    }
+    if (g.from > today) return row('', null, 'Starts on ' + long(g.from));
+    var s = Rules.yearSummary(g, goals, year, data), p = s.current, most = p.targetOp === 'max';
+    var size = num(g.target) + (g.rule === 'sum' ? unit(g.metric) : ''), total = g.rule === 'sum' ? num(s.count) + unit(g.metric) : plural(s.count, 'time');
+    if (g.period === 'year') return row(total, p.count / (p.target || 1), yearText(g, p, size));
+    var done = s.met + s.missed + s.unknown + (p.status === 'open' && !most ? 0 : s.open);
+    var good = s.met + (most ? s.open : 0);
+    return row(total, done ? good / done : 0, !good ? 'Aiming for ' + size + (most ? ' at most' : '') + ' a ' + g.period : g.period === 'day' ? plural(good, 'day') + ' as planned'
+      : plural(good, g.period) + ' with ' + size + ' or ' + (most ? 'fewer' : 'more'));
+  }
+
+  function yearText(g, p, size) {
+    var text = 'Aiming for ' + size + (p.targetOp === 'max' ? ' at most' : '');
+    if (p.targetOp === 'max' || p.end < today) return text;
+    if (p.count >= p.target) return text + '. You did it!';
     var start = goals.filter(function (x) { return x.series === g.series; })
       .reduce(function (m, x) { return x.from < m ? x.from : m; }, g.from);
     if (start < p.start) start = p.start;
     var end = g.to < p.end ? g.to : p.end;
     var even = Math.floor(p.target * (Rules.daysBetween(start, today) + 1) / (Rules.daysBetween(start, end) + 1));
-    return p.count >= even ? 'On track (an even pace would be ' + num(even) + ')' : 'Behind an even pace of ' + num(even);
+    return text + (even ? '. An even pace would be ' + num(even) + ' by now' : '');
   }
 
   function goalsScreen() {
     var year = state.goalYear, mine = newest(inYear(year));
-    var html = yearHead(year, 'goalYear') + notices();
+    var html = yearHead(year, 'goalYear') + '<div class="pact"><div class="sun"></div><h2>In ' + year + ', I’d like to…</h2></div><div class="list paper">';
     mine.forEach(function (g) {
-      var stopped = g.to < year + '-12-31' ? '<div class="soft">Ends ' + long(g.to) + '</div>' : '';
-      html += '<button class="card wide" style="text-align:left" data-do="edit" data-id="' + esc(g.id) + '"><div class="name"><b>' +
-        esc(g.name) + '</b></div><div class="soft">' + esc(describe(g)) + '</div>' + stopped + '</button>';
+      html += '<button class="goal" data-do="edit" data-id="' + esc(g.id) + '">' + goalTile(g) + '<span class="t"><strong>' + esc(g.name) + '</strong><small>' +
+        esc(describe(g)) + '</small>' + (g.to < year + '-12-31' ? '<small>Until ' + short(g.to) + '</small>' : '') + '</span>' + icon('caret-right') + '</button>';
     });
-    if (!mine.length) {
-      html += '<p class="empty">No goals for ' + year + ' yet.</p>';
-      if (inYear(year - 1).some(function (g) { return g.to === (year - 1) + '-12-31'; })) {
-        html += '<button class="plain wide" data-do="copy" style="margin-bottom:10px">Copy goals from ' + (year - 1) + '</button>';
-      }
+    if (mine.length) html += '<p class="sign">' + icon('handshake') + 'My agreement with myself. I can change it any time.</p>';
+    else {
+      html += '<div class="empty"><p>Nothing chosen for ' + year + ' yet.</p>' +
+        (inYear(year - 1).some(function (g) { return g.to === (year - 1) + '-12-31'; }) ? '<button class="pill go" data-do="copy">Copy my goals from ' + (year - 1) + '</button>' : '') + '</div>';
     }
-    html += '<button class="primary wide" data-do="add">Add a goal</button><h2>Connections</h2><div class="card">';
-    html += source('Oura', status.oura, 'oura') + denied('Oura', status.oura && status.denied.oura, true) +
-      source('Garmin', status.garmin, 'garmin') + denied('Garmin', status.garmin && status.denied.garmin, false);
-    if (status.oura || status.garmin) {
-      html += '<p class="soft">' + (status.minutesSinceImport === null ? 'Nothing imported yet.' :
-        'Last import ' + ago(status.minutesSinceImport) + '.') +
-        (status.historyNext ? ' Importing older days, now at ' + long(status.historyNext) + '.' : '') + '</p>' +
-        '<div class="actions" style="margin-top:0"><button class="plain" data-do="import">Import now</button>' +
-        '<button class="plain" data-do="history">Import history</button></div>' +
-        '<button class="plain wide" data-do="groups" style="margin-top:10px">Choose what to import</button>';
-    }
-    return html + '</div><p><a class="link" target="_blank" href="' + esc(status.sheetUrl) + '">Open the Google Sheet</a></p>';
+    return html + '</div><button class="primary wide" data-do="add">' + icon('plus') + 'Add a goal</button>';
   }
-  function source(name, on, key) {
-    return '<div class="row" style="align-items:center"><span><b>' + name + '</b> <span class="soft">' + (on ? 'connected' : 'not connected') +
-      '</span></span><button class="link" data-do="connect-' + key + '">' + (on ? 'Change' : 'Connect') + '</button></div>';
+
+  function setting(action, name, theme, title, text, right) {
+    return '<button class="goal" data-do="' + action + '">' + tile(name, theme) + '<span class="t"><strong>' + title + '</strong><small>' + text + '</small></span>' +
+      (right || icon('caret-right')) + '</button>';
+  }
+  function settingsScreen() {
+    var on = status.groups.filter(function (g) { return g.on; }).length, connected = status.oura || status.garmin, tick = '<span class="ok">' + icon('check') + '</span>';
+    var pause = currentBreak();
+    var html = head(iconButton('back', 'caret-left', 'Back'), '<h1>Settings</h1>') + notices() + '<h2>Connections</h2><div class="list">' +
+      setting('connect-oura', 'circle-notch', 'sleep', 'Oura', status.oura ? 'Connected' : 'Fills in sleep, recovery and activity', status.oura && tick) +
+      setting('connect-garmin', 'watch', 'move', 'Garmin', status.garmin ? 'Connected' + (status.garminExpires ? ', key valid until ' + long(status.garminExpires) : '')
+        : 'Fills in sports, steps and stress', status.garmin && tick) + '</div>' +
+      denied('Oura', status.oura && status.denied.oura, true) + denied('Garmin', status.garmin && status.denied.garmin, false) + '<h2>Data</h2><div class="list">';
+    if (connected) html += setting('groups', 'sliders-horizontal', 'mind', 'What to import', on + ' of ' + status.groups.length + ' groups') +
+      setting('import', 'download-simple', 'food', 'Import now', status.minutesSinceImport === null ? 'Nothing imported yet' : 'Last import ' + ago(status.minutesSinceImport)) +
+      setting('history', 'calendar-dots', 'gold', 'Import history', status.historyNext ? 'Busy, now at ' + long(status.historyNext) : 'Fetch older days');
+    return html + '<a class="goal" target="_blank" href="' + esc(status.sheetUrl) + '">' + tile('table', 'home') +
+      '<span class="t"><strong>My Google Sheet</strong><small>Open all your data</small></span>' + icon('caret-right') + '</a></div><h2>Goalkeeper</h2><div class="list">' +
+      setting('break', 'island', 'sport', 'Take a break', pause ? 'You’re on a break' + (pause.to ? ' until ' + short(pause.to) : '') : 'Pause your goals for a while') +
+      setting('welcome', 'handshake', 'home', 'How Goalkeeper works', 'The idea behind the app') +
+      '<a class="goal" target="_blank" href="https://github.com/evavanweenen/goalkeeper/blob/main/PRIVACY.md">' + tile('shield-check', 'heart') +
+      '<span class="t"><strong>Privacy</strong><small>Where your data is kept</small></span>' + icon('caret-right') + '</a></div>';
   }
   function denied(name, parts, canApprove) {
-    return parts ? '<div class="soft">Not available: ' + esc(parts) + '.' +
-      (canApprove ? ' Allow more in Oura\'s portal, then <button class="link" data-do="approve-oura">approve again</button>.' : '') + '</div>' : '';
+    return parts ? '<p class="soft pad">' + name + ' doesn’t share: ' + esc(parts) + '.' +
+      (canApprove ? ' You can allow more in Oura’s portal and then <button class="link" data-do="approve-oura">approve again</button>.' : '') + '</p>' : '';
   }
-  function ago(m) { return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; }
+  function ago(m) {
+    return m < 1 ? 'just now' : m < 60 ? plural(m, 'minute') + ' ago' : m < 1440 ? plural(Math.round(m / 60), 'hour') + ' ago' : plural(Math.round(m / 1440), 'day') + ' ago';
+  }
 
   // ---------- pop-ups ----------
-  function open(html) { $('dialog').innerHTML = html; if (!$('dialog').open) $('dialog').showModal(); }
+  function open(html, look) {
+    var d = $('dialog');
+    d.className = look || '';
+    d.innerHTML = html;
+    if (!d.open) d.showModal();
+    d.scrollTop = 0;
+  }
   function close() { $('dialog').close(); }
+
+  function welcome() {
+    open('<div class="sun"></div><span class="big">' + icon('handshake') + '</span><h1>Make an agreement with yourself</h1>' +
+      '<p class="lead">Choose what you want to do this year, and see every day how it’s going.</p><ol>' +
+      '<li>' + icon('target') + '<div><strong>Be concrete</strong>Not “get fitter”, but “run twice a week”.</div></li>' +
+      '<li>' + icon('calendar-dots') + '<div><strong>Check in every day</strong>It takes a minute. Oura and Garmin can fill in the rest.</div></li>' +
+      '<li>' + icon('sun-horizon') + '<div><strong>Shape your own habits</strong>See what you really do, and decide what you want to change.</div></li></ol>' +
+      (goals.length ? '<button class="primary wide" data-do="close">Got it</button>'
+        : '<button class="primary wide" data-do="add">Choose my first goal' + icon('arrow-right') + '</button><button class="wide" data-do="close">I’ll look around first</button>'), 'hero');
+  }
+
+  /** Vague wishes and a concrete version of them. Uses Oura or Garmin when they are connected. */
+  function ideas() {
+    var sports = status.garmin || status.oura;
+    return [
+      { wish: 'Sleep better', icon: 'moon-stars', goal: status.oura
+        ? { name: 'In bed by 23:00', rule: 'time', metric: 'bedtime', a: '20:00', b: '23:00', target: 5, period: 'week' }
+        : { name: 'In bed by 23:00', target: 5, period: 'week' } },
+      { wish: 'Get fitter', icon: 'person-simple-run', goal: sports
+        ? { name: 'Run', rule: 'activity', metric: 'running', target: 2, period: 'week' } : { name: 'Run', target: 2, period: 'week' } },
+      { wish: 'Eat healthier', icon: 'coffee', goal: { name: 'Have breakfast', target: 5, period: 'week' } },
+      { wish: 'Stress less', icon: 'flower-lotus', goal: { name: 'Meditate', target: 3, period: 'week' } },
+      { wish: 'Less screen time', icon: 'device-mobile-slash', goal: { name: 'No phone in bed', target: 1, period: 'day' } },
+      { wish: 'Drink less', icon: 'wine', goal: { name: 'Drink alcohol', target: 2, targetOp: 'max', period: 'week' } }
+    ];
+  }
+  function newGoal() {
+    open('<header><span class="ib blank"></span><h1>New goal</h1>' + iconButton('close', 'x', 'Close') + '</header><h2 class="q">What would you like to do?</h2>' +
+      '<p class="soft">The more concrete, the easier it is to see. You can always change it later.</p><div class="list framed">' +
+      ideas().map(function (x, i) {
+        return '<button class="goal" data-do="idea" data-index="' + i + '">' + tile(x.icon, theme(x.icon)) + '<span class="t"><s>' + x.wish + '</s><strong>' +
+          x.goal.name + ', ' + describe(Object.assign({ targetOp: 'min' }, x.goal, { rule: 'manual' })).toLowerCase() + '</strong></span>' + icon('plus') + '</button>';
+      }).join('') + '</div><button class="primary wide" data-do="own">' + icon('pencil-simple-line') + 'Write my own</button>');
+  }
+
+  function currentBreak() {
+    return breaks.filter(function (b) { return b.from <= today && (!b.to || b.to >= today); })[0];
+  }
+  function takeBreak() {
+    var now = currentBreak();
+    open('<form id="break"><header><span class="ib blank"></span><h1>Take a break</h1>' + iconButton('close', 'x', 'Close') + '</header>' +
+      '<p class="soft">Ill, on holiday, or just busy? Days in a break don’t count, and weeks ask for less.</p>' +
+      (now ? '<p>You’re on a break since ' + short(now.from) + (now.to ? ', until ' + short(now.to) : '') + '.</p><button type="button" class="primary wide" data-do="end-break">I’m back</button>'
+        : '<div class="pair"><label>From<input name="from" type="date" required value="' + today + '"></label><label>Until (optional)<input name="to" type="date"></label></div>' +
+          '<button class="primary wide">' + icon('island') + 'Start my break</button>') +
+      (breaks.length ? '<h2>Breaks</h2>' + breaks.slice().reverse().map(function (b) {
+        return '<div class="sp"><span>' + long(b.from) + (b.to === b.from ? '' : ' to ' + (b.to ? long(b.to) : 'now')) + '</span><button type="button" class="link" data-do="delete-break" data-id="' +
+          esc(b.id) + '">Remove</button></div>';
+      }).join('') : '') + '</form>');
+  }
 
   function calendar(month) { // 'YYYY-MM'
     var year = +month.slice(0, 4);
     calendar.month = month;
     if (!years[year]) load(year).then(function () { if ($('dialog').open && calendar.month === month) calendar(month); });
-    open('<div class="head" style="padding-top:0"><button class="arrow" data-do="month" data-by="-1" aria-label="Previous month">‹</button><b>' +
-      fmt(month + '-01', { month: 'long', year: 'numeric' }) + '</b><button class="arrow" data-do="month" data-by="1" aria-label="Next month"' +
-      (month >= today.slice(0, 7) ? ' disabled' : '') + '>›</button></div>' + monthGrid(year, +month.slice(5), dataFor(year), true) +
+    open('<header>' + iconButton('month', 'caret-left', 'Previous month', ' data-by="-1"') + '<h1>' + fmt(month + '-01', { month: 'long', year: 'numeric' }) + '</h1>' +
+      iconButton('month', 'caret-right', 'Next month', ' data-by="1"' + (month >= today.slice(0, 7) ? ' disabled' : '')) + '</header>' + monthGrid(year, +month.slice(5), dataFor(year), true) +
       '<div class="actions"><button class="plain" data-do="open" data-date="' + today + '">Today</button><button class="plain" data-do="close">Close</button></div>');
   }
 
@@ -383,11 +560,12 @@
   }
 
   var draft = null;
-  function editGoal(g) {
+  function editGoal(g, start) {
     var isNew = !g;
     var year = state.goalYear, thisYear = +today.slice(0, 4);
     draft = isNew ? { name: '', rule: 'manual', metric: '', op: 'min', a: '', b: '', minMinutes: null, target: 1, targetOp: 'min',
-      period: 'day', from: year === thisYear ? today : year + '-01-01', to: year + '-12-31' } : Object.assign({}, g);
+      period: 'day', icon: '', from: year === thisYear ? today : year + '-01-01', to: year + '-12-31' } : Object.assign({}, g);
+    Object.assign(draft, start);
     drawGoal();
   }
 
@@ -397,9 +575,10 @@
       d.activities[k].forEach(function (a) { if (!sports[a.type]) sports[a.type] = 'Only ' + a.type.replace(/_/g, ' '); });
     }); });
     if (g.rule === 'activity' && g.metric && !sports[g.metric]) sports[g.metric] = 'Only ' + g.metric.replace(/_/g, ' ');
-    var html = '<form id="goal"><h1>' + (isNew ? 'New goal' : 'Edit goal') + '</h1>' +
-      '<label>Name<input name="name" required maxlength="80" value="' + esc(g.name) + '" placeholder="Have breakfast"></label>' +
-      '<label>How is it checked?<select name="rule">' + options({ manual: 'I tick it myself', value: 'A measured value per day', sum: 'A total, added up',
+    var html = '<form id="goal"><header><span class="ib blank"></span><h1>' + (isNew ? 'New goal' : 'Edit goal') + '</h1>' + iconButton('close', 'x', 'Close') + '</header>' +
+      '<label for="name">What do you want to do?</label><div class="named"><button type="button" id="goal-icon" data-do="icons" aria-label="Choose an icon">' + goalTile(g) + '</button>' +
+      '<input id="name" name="name" required maxlength="80" value="' + esc(g.name) + '" placeholder="Have breakfast"></div><div id="icons" class="icons" hidden></div>' +
+      '<label>How will you see it?<select name="rule">' + options({ manual: 'I answer it every day', value: 'A measured value per day', sum: 'A total, added up',
         time: 'A time of day', activity: 'A sport' }, g.rule) + '</select></label>';
     if (g.rule === 'value') html += '<label>Value<select name="metric">' + metricOptions(Rules.METRICS, g.metric) + '</select></label>' +
       '<div class="pair"><label>Limit<select name="op">' + options({ min: 'At least', max: 'At most' }, g.op) + '</select></label>' +
@@ -422,10 +601,21 @@
     if (!isNew && g.from < today && today <= g.to) html += '<label>Your changes apply</label>' +
       '<label class="choice"><input type="radio" name="when" value="today" checked>from today; earlier days stay the same</label>' +
       '<label class="choice"><input type="radio" name="when" value="year">to all days, also earlier ones</label>';
-    html += '<div class="actions"><button type="button" class="plain" data-do="close">Cancel</button><button class="primary">Save goal</button></div>';
+    html += '<div class="actions"><button type="button" class="plain" data-do="close">Cancel</button><button class="primary">Save</button></div>';
     if (!isNew) html += '<div class="actions">' + (g.from < today && today <= g.to ? '<button type="button" class="plain" data-do="stop">Stop goal</button>' : '') +
       '<button type="button" class="plain danger" data-do="delete">Delete goal</button></div>';
     open(html + '</form>');
+  }
+
+  /** Keeps the suggested icon up to date while you type. */
+  function showIcon() { $('goal-icon').innerHTML = goalTile(draft); }
+  function showIcons() {
+    $('icons').hidden = !$('icons').hidden;
+    $('icons').innerHTML = Object.keys(ICONS).map(function (t) {
+      return ICONS[t].map(function (n) {
+        return '<button type="button" data-do="icon" data-name="' + n + '" aria-label="' + n.replace(/-/g, ' ') + '" aria-pressed="' + (goalIcon(draft) === n) + '">' + tile(n, t) + '</button>';
+      }).join('');
+    }).join('');
   }
 
   function readGoal() {
@@ -471,12 +661,12 @@
 
   /** Runs a server call for a button, showing that it is busy and what went wrong. */
   function busy(button, promise, done) {
-    var text = button.textContent;
+    var content = button.innerHTML, label = button.querySelector('small') || button;
     button.disabled = true;
-    button.textContent = 'Busy…';
+    label.textContent = 'Busy…';
     promise.then(done).catch(function (e) { toast(e.message); }).then(function () {
       button.disabled = false;
-      button.textContent = text;
+      button.innerHTML = content;
     });
   }
   function goalsChanged(list) {
@@ -486,19 +676,41 @@
     render();
   }
 
+  function breaksChanged(list) {
+    breaks = list;
+    breaksTime = Date.now();
+    if ($('dialog').open) close();
+    render();
+  }
+
   // ---------- events ----------
   function go(date) {
     if (date > today) return;
     state.date = date;
+    state.edit = null;
     state.tab = 'day';
     render();
   }
   function find(id) { return goals.filter(function (g) { return g.id === id; })[0]; }
 
   var actions = {
-    tab: function (b) { state.tab = b.dataset.tab; render(); scrollTo(0, 0); },
+    tab: function (b) {
+      if (b.dataset.tab === 'settings' && state.tab !== 'settings') state.before = state.tab;
+      state.tab = b.dataset.tab;
+      render();
+      scrollTo(0, 0);
+    },
+    back: function () { state.tab = state.before || 'day'; render(); },
+    change: function (b) { state.edit = b.dataset.key; render(); },
+    welcome: welcome,
+    idea: function (b) { editGoal(null, ideas()[+b.dataset.index].goal); },
+    own: function () { editGoal(null); },
+    icons: showIcons,
+    icon: function (b) { draft.icon = b.dataset.name; $('icons').hidden = true; showIcon(); },
+    'break': takeBreak,
+    'end-break': function (b) { busy(b, call('endBreak', currentBreak().id, today), breaksChanged); },
+    'delete-break': function (b) { busy(b, call('deleteBreak', b.dataset.id), breaksChanged); },
     reload: function () { render(); },
-    move: function (b) { slide(+b.dataset.by); },
     calendar: function () { calendar(state.date.slice(0, 7)); },
     month: function (b) {
       var m = calendar.month + '-15';
@@ -514,7 +726,7 @@
       answer(g, state.date, now === value ? null : value); // tapping again clears it
     },
     clear: function (b) { answer(find(b.dataset.id), state.date, null); },
-    add: function () { editGoal(null); },
+    add: newGoal,
     edit: function (b) { editGoal(find(b.dataset.id)); },
     copy: function (b) { busy(b, call('copyGoals', state.goalYear), goalsChanged); },
     stop: function (b) {
@@ -546,7 +758,13 @@
     var b = e.target.closest('[data-do],[data-tab]');
     if (b && !b.disabled) actions[b.dataset.do || 'tab'](b);
   });
+  document.addEventListener('input', function (e) {
+    if (e.target.name !== 'name') return;
+    draft.name = e.target.value;
+    showIcon();
+  });
   document.addEventListener('change', function (e) {
+    if (e.target.name === 'metric' && $('goal')) { readGoal(); showIcon(); }
     if (e.target.name !== 'rule') return;
     readGoal();
     draft.metric = draft.a = draft.b = '';
@@ -560,6 +778,8 @@
       readGoal();
       var when = f.elements.when ? f.elements.when.value : 'year';
       busy(button, call('saveGoal', draft, when, today), goalsChanged);
+    } else if (f.id === 'break') {
+      busy(button, call('saveBreak', f.elements.from.value, f.elements.to.value), breaksChanged);
     } else if (f.id === 'garmin') {
       busy(button, call('connectGarmin', f.elements.key.value, f.elements.expires.value), function () {
         close();
@@ -645,9 +865,15 @@
   });
 
   // ---------- start ----------
+  var welcomed = false; // once per visit, as long as there are no goals
   function start() {
     load(+today.slice(0, 4), true).then(function () {
-      if (!years[+today.slice(0, 4)] || !(status.oura || status.garmin)) return;
+      if (!years[+today.slice(0, 4)]) return;
+      if (!goals.length && !welcomed) {
+        welcomed = true;
+        welcome();
+      }
+      if (!(status.oura || status.garmin)) return;
       if (status.minutesSinceImport !== null && status.minutesSinceImport < 60) return;
       call('importNow').then(refreshAll).catch(function (e) { toast('Import failed: ' + e.message); });
     });

@@ -2,14 +2,17 @@
 <html lang="en">
 <head>
   <base target="_top">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap">
   <?!= include('Style') ?>
 </head>
 <body>
+  <?!= include('Icons') ?>
   <main id="main" aria-live="polite"><p class="empty">Loading your goals…</p></main>
   <nav id="tabs" aria-label="Screens">
-    <button data-tab="day">Day</button>
-    <button data-tab="overview">Overview</button>
-    <button data-tab="goals">Goals</button>
+    <button data-tab="day"><svg class="i" aria-hidden="true"><use href="#i-calendar-dots"></use></svg>Today</button>
+    <button data-tab="overview"><svg class="i" aria-hidden="true"><use href="#i-chart-bar"></use></svg>Progress</button>
+    <button data-tab="goals"><svg class="i" aria-hidden="true"><use href="#i-target"></use></svg>Goals</button>
   </nav>
   <dialog id="dialog"></dialog>
   <div id="toast" role="status" popover="manual"></div>

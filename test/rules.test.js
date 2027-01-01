@@ -126,3 +126,23 @@ test('no meditation on a day with other data counts as 0', () => {
   assert.equal(Rules.dayResult(g, '2027-02-01', data({ days: { '2027-02-01': { sleep_score: 80 } } })).value, 0);
   assert.equal(Rules.dayResult(g, '2027-02-01', data()).value, null);
 });
+
+test('a break lowers the week target, and a whole week off is paused', () => {
+  const g = goal({ period: 'week', target: 5 });
+  const days = ['2027-02-01', '2027-02-02', '2027-02-03'];
+  const d = data({ checkins: answers(days), breaks: [{ from: '2027-02-04', to: '2027-02-14' }] });
+  const p = Rules.progress(g, [g], '2027-02-01', d);
+  assert.deepEqual([p.target, p.count, p.status], [2, 3, 'met']); // 3 of 7 days
+  assert.equal(Rules.progress(g, [g], '2027-02-08', d).status, 'paused');
+  assert.equal(Rules.dayShare([g], '2027-02-05', d), null);
+  const two = goal({ period: 'week', target: 5, from: '2027-02-01', to: '2027-02-14' });
+  const s = Rules.yearSummary(two, [two], 2027, d);
+  assert.deepEqual([s.met, s.missed, s.paused, s.count], [1, 0, 1, 3]);
+});
+
+test('a break without an end runs on, and "at most" goals ignore it', () => {
+  const g = goal({ period: 'week', target: 2, targetOp: 'max' });
+  const d = data({ breaks: [{ from: '2027-02-03', to: '' }], checkins: answers(['2027-02-01', '2027-02-04', '2027-02-05', '2027-02-06']) });
+  assert.equal(Rules.progress(g, [g], '2027-02-01', d).count, 1);
+  assert.equal(Rules.progress(goal(), [goal()], '2027-05-01', d).status, 'paused');
+});
