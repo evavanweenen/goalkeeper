@@ -1,44 +1,22 @@
 /**
- * Reads and writes the Sheet. Columns are found by their header, so you can reorder them or add
- * your own columns and notes; only rows that really changed are written.
+ * Reads and writes the Sheet; the tabs are defined in Fields.gs. Columns are found by their header,
+ * so you can reorder them or add your own columns and notes. Only rows that really changed are written.
  */
-var TABLES = {
-  Goals: {
-    key: ['id'],
-    columns: ['id', 'series', 'name', 'rule', 'metric', 'op', 'a', 'b', 'minMinutes',
-      'target', 'targetOp', 'period', 'from', 'to'],
-    numbers: ['minMinutes', 'target']
-  },
-  Checkins: {
-    key: ['date', 'series'],
-    columns: ['date', 'series', 'goal', 'answer'],
-    numbers: ['answer']
-  },
-  Oura: {
-    key: ['date'],
-    columns: ['date', 'sleep_score', 'readiness_score', 'activity_score', 'bedtime', 'asleep_at',
-      'wake_time', 'sleep_hours', 'deep_hours', 'rem_hours', 'hrv', 'lowest_hr', 'steps'],
-    numbers: ['sleep_score', 'readiness_score', 'activity_score', 'sleep_hours', 'deep_hours',
-      'rem_hours', 'hrv', 'lowest_hr', 'steps']
-  },
-  Garmin_Activities: {
-    key: ['id'],
-    columns: ['id', 'date', 'start', 'type', 'name', 'minutes', 'km', 'calories', 'average_hr'],
-    numbers: ['minutes', 'km', 'calories', 'average_hr']
-  },
-  Garmin_Daily: { key: ['date'], columns: ['date', 'garmin_steps'], numbers: ['garmin_steps'] },
-  Log: { key: ['time'], columns: ['time', 'source', 'status', 'message'], numbers: [] }
-};
-
 function getSheet_(table) {
   var book = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = book.getSheetByName(table);
   if (sheet) return sheet;
   var spec = TABLES[table];
   sheet = book.insertSheet(table);
-  sheet.getRange(1, 1, 1, spec.columns.length).setValues([spec.columns]).setFontWeight('bold');
+  addColumns_(sheet, 0, spec.columns);
   sheet.setFrozenRows(1);
   return sheet;
+}
+
+function addColumns_(sheet, after, names) {
+  var missing = after + names.length - sheet.getMaxColumns();
+  if (missing > 0) sheet.insertColumnsAfter(sheet.getMaxColumns(), missing);
+  sheet.getRange(1, after + 1, 1, names.length).setValues([names]).setFontWeight('bold');
 }
 
 /** Returns { sheet, header, rows, objects }; `objects` line up with the sheet from row 2. */
@@ -46,11 +24,18 @@ function openTable_(table) {
   var sheet = getSheet_(table), spec = TABLES[table];
   var rows = sheet.getDataRange().getValues();
   var header = rows.shift().map(String);
-  spec.columns.forEach(function (c) {
+  spec.key.forEach(function (c) {
     if (header.indexOf(c) < 0) {
       throw new Error('The tab "' + table + '" is missing its column "' + c + '". Please add it back.');
     }
   });
+  // Newer versions of the app can store more: add those columns at the end.
+  var added = spec.columns.filter(function (c) { return header.indexOf(c) < 0; });
+  if (added.length) {
+    addColumns_(sheet, header.length, added);
+    header = header.concat(added);
+    rows.forEach(function (row) { added.forEach(function () { row.push(''); }); });
+  }
   var zone = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
   var objects = rows.map(function (row) {
     var o = {};
@@ -72,6 +57,7 @@ function readCell_(value, isNumber, zone) {
 }
 
 function readTable_(table) {
+  if (TABLES[table].later && !SpreadsheetApp.getActiveSpreadsheet().getSheetByName(table)) return [];
   var key = TABLES[table].key[0];
   return openTable_(table).objects.filter(function (o) { return o[key] !== ''; });
 }

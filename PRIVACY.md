@@ -4,7 +4,7 @@ Last updated: 1 January 2027
 
 Goalkeeper is a free, open-source app that you install in your own Google account. Every user runs their own separate copy.
 
-- **Data used:** your daily sleep, readiness and activity data from Oura, your activities and steps from Garmin, and the goals and answers you enter yourself. Oura and Garmin are only used if you connect them.
+- **Data used:** the goals and answers you enter yourself and, if you connect them, data from Oura and Garmin about your sleep, recovery and stress, daily activity and workouts. You choose which of these groups are imported. Weight, food and water, menstrual cycle and Oura tags are only imported if you switch them on. Goalkeeper does not store the GPS locations of your activities, but it does store their names, which can include a place such as "Stuttgart Running".
 - **Purpose:** showing your progress on your personal goals.
 - **Storage:** in your own Google account, in Google Sheets and Google Apps Script.
 - **Access:** the makers of Goalkeeper do not receive your data and cannot see it. The app contains no advertising or tracking and does not send your data to anyone else. Google stores and processes it as the provider of your Google account.

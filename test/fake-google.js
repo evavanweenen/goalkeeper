@@ -3,10 +3,12 @@ function fakeGoogle(clock) {
   const sheets = {}, props = {}, state = { props, sheets, mails: [], triggers: [], requests: [], respond: null };
   const text = (n) => String(n).padStart(2, '0');
   function sheet(name) {
-    let cells = [], max = 1000;
+    let cells = [], max = 1000, maxColumns = 26;
     const api = {
       cells: () => cells,
       getMaxRows: () => max,
+      getMaxColumns: () => maxColumns,
+      insertColumnsAfter: (_, n) => { maxColumns += n; },
       insertRowsAfter: (_, n) => { max += n; },
       insertRowAfter: () => { max++; },
       getLastRow: () => cells.length,
@@ -14,22 +16,27 @@ function fakeGoogle(clock) {
       deleteRow(r) { cells.splice(r - 1, 1); max--; },
       deleteRows(r, n) { cells.splice(r - 1, n); max -= n; },
       appendRow(row) { cells.push(row); },
-      getDataRange: () => ({ getValues: () => cells.map((r) => r.slice()) }),
+      getDataRange: () => ({ getValues: () => {
+        const width = Math.max(...cells.map((r) => r.length));
+        return cells.map((r) => Array.from({ length: width }, (_, i) => (r[i] === undefined ? '' : r[i])));
+      } }),
       getRange(r, c, h, w) {
         let formats = null;
         const range = {
           setNumberFormats(f) { formats = f; return range; },
           setFontWeight: () => range,
           setValues(v) {
-            if (r + h - 1 > max || v.length !== h || v.some((x) => x.length !== w)) throw new Error('Bad range');
+            if (r + h - 1 > max || c + w - 1 > maxColumns || v.length !== h || v.some((x) => x.length !== w)) throw new Error('Bad range');
             v.forEach((row, i) => {
-              cells[r - 1 + i] = row.map((x, j) => {
-                if (x === undefined) throw new Error('undefined cell');
+              const line = cells[r - 1 + i] = cells[r - 1 + i] || [];
+              row.forEach((x, j) => { line[c - 1 + j] = store(x, j); });
+              function store(x, j) {
+                if (x === undefined || (x && typeof x === 'object' && !(x instanceof Date))) throw new Error('Not a cell value: ' + JSON.stringify(x));
                 const plain = formats && formats[i][j] === '@';
                 // As in Sheets: date-like text turns into a real date unless the cell is plain text.
                 if (!plain && typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x)) return new Date(x + 'T00:00:00');
                 return plain && typeof x === 'number' ? String(x) : x;
-              });
+              }
             });
             return range;
           }

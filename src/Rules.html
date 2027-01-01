@@ -8,24 +8,14 @@
 var Rules = (function () {
   var DAY = 86400000;
 
-  // `running` metrics keep growing during the day, so today's value is not final yet.
-  var METRICS = {
-    sleep_score:     { label: 'Sleep score', source: 'oura', crown: true },
-    readiness_score: { label: 'Readiness score', source: 'oura', crown: true },
-    activity_score:  { label: 'Activity score', source: 'oura', crown: true, running: true },
-    sleep_hours:     { label: 'Hours of sleep', source: 'oura', unit: 'h' },
-    deep_hours:      { label: 'Hours of deep sleep', source: 'oura', unit: 'h' },
-    rem_hours:       { label: 'Hours of REM sleep', source: 'oura', unit: 'h' },
-    hrv:             { label: 'Night HRV', source: 'oura', unit: 'ms' },
-    lowest_hr:       { label: 'Lowest night heart rate', source: 'oura', unit: 'bpm' },
-    steps:           { label: 'Steps (Oura)', source: 'oura', running: true },
-    garmin_steps:    { label: 'Steps (Garmin)', source: 'garmin', running: true }
-  };
-  var TIMES = {
-    bedtime:   { label: 'Went to bed' },
-    asleep_at: { label: 'Fell asleep' },
-    wake_time: { label: 'Got up' }
-  };
+  // Filled by setFields with the catalogue from Fields.gs, where the options are explained.
+  var METRICS = {}, TIMES = {};
+  function setFields(fields) {
+    fields.forEach(function (f) {
+      if (f.time) TIMES[f.id] = f; else if (!f.text) METRICS[f.id] = f;
+    });
+  }
+
   // Garmin has many sub-types (trail_running, indoor_cycling...). These groups catch them all.
   var SPORTS = {
     any:      { label: 'Any sport', match: /./ },
@@ -85,15 +75,17 @@ var Rules = (function () {
         return sportMatches(goal.metric, a.type) && (a.minutes || 0) >= (goal.minMinutes || 0);
       });
       if (hits.length) return { met: true, count: hits.length, value: hits };
-      // No activity only means something once Garmin has been read for that whole day.
-      var complete = data.garminFrom && data.garminFrom <= date && date < data.garminThrough;
+      // No activity only means something once the sports data has been read for that whole day.
+      var complete = data.sportsFrom && data.sportsFrom <= date && date < data.sportsThrough;
       return complete ? { met: false, count: 0, value: [] } : none;
     }
 
-    var metric = METRICS[goal.metric];
-    var row = (metric && metric.source === 'garmin' ? data.garmin : data.oura)[date];
+    var metric = METRICS[goal.metric] || {}, row = data.days[date];
     var value = row ? row[goal.metric] : null;
+    if (metric.zero && row && (value === null || value === undefined)) value = 0;
     if (value === null || value === undefined || value === '') return none;
+
+    if (goal.rule === 'sum') return { met: null, count: value, value: value };
 
     var met;
     if (goal.rule === 'time') {
@@ -108,6 +100,7 @@ var Rules = (function () {
   /** Result for one day, with a manual answer taking priority. */
   function dayResult(goal, date, data) {
     var auto = automatic(goal, date, data);
+    if (goal.rule === 'sum') return { met: null, count: auto.count, value: auto.value, changed: false };
     var answer = (data.checkins[date] || {})[goal.series];
     if (answer === undefined || answer === null) {
       return { met: auto.met, count: auto.count, value: auto.value, changed: false };
@@ -136,8 +129,10 @@ var Rules = (function () {
       last = v;
       var r = dayResult(v, d, data);
       count += r.count;
-      if (r.met === null) unknown++;
+      if (goal.rule === 'sum' ? r.value === null : r.met === null) unknown++;
     }
+
+    count = Math.round(count * 10) / 10;
 
     var target = last.target;
     var total = daysBetween(range.start, range.end) + 1;
@@ -147,17 +142,19 @@ var Rules = (function () {
       if (last.targetOp !== 'max') target = Math.max(1, target);
     }
 
+    // For a total, one missing day could be worth any amount.
+    function couldReach(n) { return goal.rule === 'sum' ? unknown > 0 : count + unknown >= n; }
     var over = range.end < data.today, status;
     if (last.targetOp === 'max') {
       if (count > target) status = 'missed';
       else if (!over) status = 'open';
-      else status = count + unknown > target ? 'unknown' : 'met';
+      else status = couldReach(target + 1) ? 'unknown' : 'met';
     } else if (count >= target) {
       status = 'met';
     } else if (!over) {
       status = 'open';
     } else {
-      status = count + unknown >= target ? 'unknown' : 'missed';
+      status = couldReach(target) ? 'unknown' : 'missed';
     }
     return {
       count: count, target: target, targetOp: last.targetOp, unknown: unknown,
@@ -203,7 +200,7 @@ var Rules = (function () {
   }
 
   return {
-    METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS,
+    setFields: setFields, METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS,
     addDays: addDays, daysBetween: daysBetween, weekday: weekday, periodRange: periodRange,
     inWindow: inWindow, sportMatches: sportMatches, activeGoals: activeGoals,
     dayResult: dayResult, progress: progress, dayShare: dayShare, yearSummary: yearSummary

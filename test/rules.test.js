@@ -6,10 +6,13 @@ const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '../src/Rules.html'), 'utf8');
 const Rules = new Function(html.replace(/<\/?script>/g, '') + '\nreturn Rules;')();
 
+const server = fs.readFileSync(path.join(__dirname, '../src/Fields.gs'), 'utf8');
+Rules.setFields(new Function(server + '\nreturn FIELDS;')());
+
 const goal = (o) => ({ id: 'g', series: 's', name: 'Goal', rule: 'manual', metric: '', op: 'min', a: '', b: '',
   minMinutes: 0, target: 1, targetOp: 'min', period: 'day', from: '2027-01-01', to: '2027-12-31', ...o });
-const data = (o) => ({ today: '2027-06-30', checkins: {}, oura: {}, garmin: {}, activities: {},
-  garminFrom: null, garminThrough: null, ...o });
+const data = (o) => ({ today: '2027-06-30', checkins: {}, days: {}, activities: {},
+  sportsFrom: null, sportsThrough: null, ...o });
 const answers = (days, value = 1) => Object.fromEntries(days.map((d) => [d, { s: value }]));
 
 test('bedtime window across midnight', () => {
@@ -34,7 +37,7 @@ test('the partial first week asks for a share of the target', () => {
 
 test('a crown is a score of 85 or higher', () => {
   const g = goal({ rule: 'value', metric: 'sleep_score', a: 85, period: 'year', target: 2 });
-  const d = data({ oura: { '2027-02-01': { sleep_score: 85 }, '2027-02-02': { sleep_score: 84 }, '2027-02-03': { sleep_score: 91 } } });
+  const d = data({ days: { '2027-02-01': { sleep_score: 85 }, '2027-02-02': { sleep_score: 84 }, '2027-02-03': { sleep_score: 91 } } });
   assert.equal(Rules.dayResult(g, '2027-02-02', d).met, false);
   assert.equal(Rules.progress(g, [g], '2027-02-03', d).count, 2);
   assert.equal(Rules.progress(g, [g], '2027-02-03', d).status, 'met');
@@ -52,7 +55,7 @@ test('missing data is unknown, not missed', () => {
 
 test('manual answers override automatic ones', () => {
   const g = goal({ rule: 'value', metric: 'sleep_score', a: 85 });
-  const d = data({ oura: { '2027-02-01': { sleep_score: 60 } }, checkins: answers(['2027-02-01']) });
+  const d = data({ days: { '2027-02-01': { sleep_score: 60 } }, checkins: answers(['2027-02-01']) });
   const r = Rules.dayResult(g, '2027-02-01', d);
   assert.equal(r.met, true);
   assert.equal(r.changed, true);
@@ -62,7 +65,7 @@ test('manual answers override automatic ones', () => {
 test('changing a goal mid-year leaves earlier days alone', () => {
   const a = goal({ id: 'a', rule: 'value', metric: 'sleep_score', a: 85, period: 'year', target: 3, to: '2027-03-31' });
   const b = goal({ id: 'b', rule: 'value', metric: 'sleep_score', a: 80, period: 'year', target: 5, from: '2027-04-01' });
-  const d = data({ oura: { '2027-03-01': { sleep_score: 82 }, '2027-03-02': { sleep_score: 86 }, '2027-04-02': { sleep_score: 82 } } });
+  const d = data({ days: { '2027-03-01': { sleep_score: 82 }, '2027-03-02': { sleep_score: 86 }, '2027-04-02': { sleep_score: 82 } } });
   const p = Rules.progress(b, [a, b], '2027-04-02', d);
   assert.equal(p.count, 2);
   assert.equal(p.target, 5);
@@ -70,7 +73,7 @@ test('changing a goal mid-year leaves earlier days alone', () => {
 
 test('activities are counted by sport, including sub-types', () => {
   const g = goal({ rule: 'activity', metric: 'running', period: 'week', target: 3, minMinutes: 20 });
-  const d = data({ garminFrom: '2027-01-01', garminThrough: '2027-06-30', activities: {
+  const d = data({ sportsFrom: '2027-01-01', sportsThrough: '2027-06-30', activities: {
     '2027-02-01': [{ type: 'trail_running', minutes: 40 }, { type: 'running', minutes: 30 }],
     '2027-02-02': [{ type: 'running', minutes: 10 }],
     '2027-02-03': [{ type: 'road_biking', minutes: 60 }] } });
@@ -83,14 +86,14 @@ test('activities are counted by sport, including sub-types', () => {
 test('no activity is unknown before Garmin has covered the day', () => {
   const g = goal({ rule: 'activity', metric: 'any' });
   assert.equal(Rules.dayResult(g, '2027-02-01', data()).met, null);
-  assert.equal(Rules.dayResult(g, '2027-06-30', data({ garminFrom: '2027-01-01', garminThrough: '2027-06-30' })).met, null);
+  assert.equal(Rules.dayResult(g, '2027-06-30', data({ sportsFrom: '2027-01-01', sportsThrough: '2027-06-30' })).met, null);
 });
 
 test('steps so far today are not a failure yet', () => {
   const g = goal({ rule: 'value', metric: 'steps', a: 8000 });
-  assert.equal(Rules.dayResult(g, '2027-06-30', data({ oura: { '2027-06-30': { steps: 3000 } } })).met, null);
-  assert.equal(Rules.dayResult(g, '2027-06-30', data({ oura: { '2027-06-30': { steps: 9000 } } })).met, true);
-  assert.equal(Rules.dayResult(g, '2027-06-29', data({ oura: { '2027-06-29': { steps: 3000 } } })).met, false);
+  assert.equal(Rules.dayResult(g, '2027-06-30', data({ days: { '2027-06-30': { steps: 3000 } } })).met, null);
+  assert.equal(Rules.dayResult(g, '2027-06-30', data({ days: { '2027-06-30': { steps: 9000 } } })).met, true);
+  assert.equal(Rules.dayResult(g, '2027-06-29', data({ days: { '2027-06-29': { steps: 3000 } } })).met, false);
 });
 
 test('"at most" goals', () => {
@@ -104,4 +107,22 @@ test('year summary counts finished weeks and the running one', () => {
   const g = goal({ period: 'week', target: 1, from: '2027-06-14' });
   const s = Rules.yearSummary(g, [g], 2027, data({ checkins: answers(['2027-06-15', '2027-06-22']) }));
   assert.deepEqual([s.met, s.open, s.current.start], [2, 1, '2027-06-28']);
+});
+
+test('a total adds up daily values, and a missing day keeps it undecided', () => {
+  const g = goal({ rule: 'sum', metric: 'garmin_intensity_min', period: 'week', target: 150 });
+  const days = { '2027-02-01': { garmin_intensity_min: 90 }, '2027-02-03': { garmin_intensity_min: 40.25 } };
+  const p = Rules.progress(g, [g], '2027-02-03', data({ days }));
+  assert.deepEqual([p.count, p.status], [130.3, 'unknown']);
+  for (let i = 1; i <= 7; i++) days['2027-02-0' + i] = days['2027-02-0' + i] || { garmin_intensity_min: 0 };
+  assert.equal(Rules.progress(g, [g], '2027-02-03', data({ days })).status, 'missed');
+  days['2027-02-07'] = { garmin_intensity_min: 20 };
+  assert.equal(Rules.progress(g, [g], '2027-02-03', data({ days })).status, 'met');
+  assert.equal(Rules.dayShare([g], '2027-02-03', data({ days })), null);
+});
+
+test('no meditation on a day with other data counts as 0', () => {
+  const g = goal({ rule: 'sum', metric: 'mindful_min', period: 'week', target: 10 });
+  assert.equal(Rules.dayResult(g, '2027-02-01', data({ days: { '2027-02-01': { sleep_score: 80 } } })).value, 0);
+  assert.equal(Rules.dayResult(g, '2027-02-01', data()).value, null);
 });

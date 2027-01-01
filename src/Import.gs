@@ -2,7 +2,7 @@
 
 /** Run once from the script editor: asks for permission, creates the tabs and the daily schedule. */
 function setup() {
-  Object.keys(TABLES).forEach(getSheet_);
+  Object.keys(TABLES).filter(function (t) { return !TABLES[t].later; }).forEach(getSheet_);
   removeTriggers_('dailyImport');
   ScriptApp.newTrigger('dailyImport').timeBased().everyDays(1).atHour(11).create();
 }
@@ -30,16 +30,19 @@ function importRecent_() {
 function importRange_(from, to) {
   var problems = [];
   var sources = [
-    { name: 'Oura', ready: PropertiesService.getUserProperties().getProperty('OURA_CLIENT_ID'), run: importOura_ },
-    { name: 'Garmin', ready: garminConnected_(), run: importGarmin_ }
+    { name: 'Oura', ready: PropertiesService.getUserProperties().getProperty('OURA_CLIENT_ID'), parts: ouraParts_ },
+    { name: 'Garmin', ready: garminConnected_(), parts: garminParts_ }
   ];
   sources.forEach(function (s) {
     if (!s.ready) return;
     var props = PropertiesService.getUserProperties();
     try {
-      var n = s.run(from, to);
+      var result = runParts_(s.parts(from, to), from, to);
+      props.setProperty('DENIED_' + s.name, result.denied.join(', '));
+      if (result.problems.length) throw new Error(result.problems.join(' '));
       props.deleteProperty('PROBLEM_' + s.name);
-      log_(s.name, 'ok', n + ' items, ' + from + ' to ' + to);
+      log_(s.name, 'ok', result.count + ' rows, ' + from + ' to ' + to +
+        (result.denied.length ? '; not available: ' + result.denied.join(', ') : ''));
     } catch (e) {
       props.setProperty('PROBLEM_' + s.name, String(e.message).slice(0, 500));
       problems.push(s.name + ': ' + e.message);
@@ -48,6 +51,67 @@ function importRange_(from, to) {
   });
   PropertiesService.getUserProperties().setProperty('LAST_IMPORT', String(Date.now()));
   return problems;
+}
+
+/**
+ * Runs the pieces that belong to the groups you switched on, and saves what they return.
+ * One failing piece doesn't stop the others. Access refused (401, 403) or not offered (404) for
+ * some pieces is normal, for example for a permission you didn't give, so that isn't a problem.
+ */
+function runParts_(parts, from, to) {
+  var groups = enabledGroups_(), rows = {}, covered = [], problems = [], denied = [], refusal = null;
+  parts = parts.filter(function (p) { return groups.indexOf(p.group) >= 0; });
+  parts.forEach(function (part) {
+    try {
+      var found = part.run();
+      Object.keys(found).forEach(function (t) { rows[t] = (rows[t] || []).concat(found[t]); });
+      if (part.covers) covered.push(part.covers);
+    } catch (e) {
+      if ([401, 403, 404].indexOf(e.code) >= 0) {
+        denied.push(part.name);
+        refusal = e;
+      } else {
+        problems.push(part.name + ': ' + e.message);
+      }
+    }
+  });
+  if (parts.length && denied.length === parts.length) throw refusal;
+
+  var count = 0;
+  Object.keys(rows).forEach(function (t) {
+    var merged = mergeRows_(t, rows[t]);
+    upsert_(t, merged);
+    count += merged.length;
+  });
+  covered.forEach(function (name) { extendCoverage_(name, from, to); });
+  return { count: count, problems: problems, denied: denied };
+}
+
+/** Joins rows with the same key, such as the sleep and activity values of one day. */
+function mergeRows_(table, list) {
+  var byKey = {};
+  list.forEach(function (row) {
+    var key = keyOf_(table, row), target = byKey[key] || (byKey[key] = {});
+    Object.keys(row).forEach(function (c) {
+      if (row[c] !== null && row[c] !== undefined) target[c] = row[c];
+    });
+  });
+  return Object.keys(byKey).sort().map(function (k) { return byKey[k]; });
+}
+
+/** Remembers which dates have sports data without gaps: only there does "no activity" mean a rest day. */
+function extendCoverage_(name, from, to) {
+  var props = PropertiesService.getUserProperties();
+  var first = props.getProperty(name + '_FROM'), last = props.getProperty(name + '_THROUGH');
+  if (first && last) {
+    if (to < addDays_(first, -1)) return; // older days that don't connect yet
+    if (from <= addDays_(last, 1)) {
+      if (first < from) from = first;
+      if (last > to) to = last;
+    }
+  }
+  props.setProperty(name + '_FROM', from);
+  props.setProperty(name + '_THROUGH', to);
 }
 
 /** History is read backwards in 4-week steps. Google stops a run after 6 minutes, so it continues itself. */
@@ -139,9 +203,18 @@ function fetchText_(url, options, name) {
       Utilities.sleep(attempt * 5000);
       continue;
     }
+    // Oura uses 403 when your membership has ended.
     var hint = code === 401 || code === 403 ? ' (access refused; check Goals > Connections)'
       : code === 429 ? ' (too many requests)' : '';
-    throw new Error(name + ' answered with error ' + code + hint + ': ' +
+    var error = new Error(name + ' answered with error ' + code + hint + ': ' +
       response.getContentText().slice(0, 200));
+    error.code = code;
+    throw error;
   }
+}
+
+/** round_(5400, 3600, 1) gives 1.5. Missing numbers stay empty. */
+function round_(n, by, digits) {
+  var f = Math.pow(10, digits);
+  return typeof n === 'number' ? Math.round(n / by * f) / f : null;
 }

@@ -27,6 +27,8 @@
           if (!p.time || p.time > asked) setLocal(d, p.date, p.series, p.answer);
         });
       });
+      d.days = unpack(d.days);
+      Rules.setFields(d.fields);
       years[year] = d;
       if (goalsTime < asked) goals = d.goals;
       status = d.status;
@@ -40,11 +42,21 @@
     return loading[year];
   }
 
+  /** Turns { fields, rows: { date: [values] } } into { date: { field: value } }. */
+  function unpack(days) {
+    var out = {};
+    Object.keys(days.rows).forEach(function (date) {
+      var row = out[date] = {};
+      days.rows[date].forEach(function (v, i) { if (v !== null) row[days.fields[i]] = v; });
+    });
+    return out;
+  }
+
   function dataFor(year) {
     var d = years[year];
     return d && {
-      today: today, checkins: d.checkins, oura: d.oura, garmin: d.garmin, activities: d.activities,
-      garminFrom: status.garminFrom, garminThrough: status.garmin ? status.garminThrough : null
+      today: today, checkins: d.checkins, days: d.days, activities: d.activities,
+      sportsFrom: status.sportsFrom, sportsThrough: status.sportsThrough
     };
   }
 
@@ -120,13 +132,22 @@
   }
 
   function sportLabel(s) { return Rules.SPORTS[s] ? Rules.SPORTS[s].label : s.replace(/_/g, ' '); }
+  function metricLabel(id) {
+    var m = Rules.METRICS[id] || Rules.TIMES[id];
+    return m ? m.label + (m.source === 'Garmin' ? ' (Garmin)' : '') : id;
+  }
+  function unit(id) { var m = Rules.METRICS[id]; return m && m.unit ? ' ' + m.unit : ''; }
+  function num(n) { return Number(n).toLocaleString('en-GB', { maximumFractionDigits: 2 }); }
+
   function describe(g) {
     var what = '';
+    if (g.rule === 'sum') {
+      return metricLabel(g.metric) + ', ' + (g.targetOp === 'max' ? 'at most ' : 'at least ') + num(g.target) + unit(g.metric) + ' per ' + g.period;
+    }
     if (g.rule === 'value') {
-      var m = Rules.METRICS[g.metric] || { label: g.metric };
-      what = m.label + (g.op === 'max' ? ' at most ' : ' at least ') + g.a + (m.unit ? ' ' + m.unit : '');
+      what = metricLabel(g.metric) + (g.op === 'max' ? ' at most ' : ' at least ') + num(g.a) + unit(g.metric);
     } else if (g.rule === 'time') {
-      what = (Rules.TIMES[g.metric] || { label: g.metric }).label + ' between ' + g.a + ' and ' + g.b;
+      what = metricLabel(g.metric) + ' between ' + g.a + ' and ' + g.b;
     } else if (g.rule === 'activity') {
       what = sportLabel(g.metric) + (g.minMinutes ? ', at least ' + g.minMinutes + ' min' : '');
     }
@@ -141,20 +162,23 @@
       if (r.value && r.value.length) return r.value.map(function (a) {
         return esc(a.name || sportLabel(a.type)) + (a.minutes ? ' (' + a.minutes + ' min)' : '');
       }).join(', ');
-      return r.value ? 'No activity' : 'No Garmin data yet';
+      return r.value ? 'No activity' : 'No sports data yet';
     }
     if (r.value === null) return 'No data yet';
-    if (g.rule === 'time') return Rules.TIMES[g.metric].label + ' at ' + esc(r.value);
-    var m = Rules.METRICS[g.metric];
+    if (g.rule === 'time') return esc(metricLabel(g.metric)) + ' at ' + esc(r.value);
+    var m = Rules.METRICS[g.metric] || {};
     if (m.crown && r.value >= 85) return m.label + ' ' + r.value + ' <span class="crown">♛ crown</span>';
-    if (m.unit === 'h') return m.label + ': ' + hoursText(r.value);
-    return m.label + ': ' + r.value.toLocaleString('en-GB') + (m.unit ? ' ' + m.unit : '');
+    return esc(metricLabel(g.metric)) + ': ' + (m.unit === 'h' ? hoursText(r.value) : num(r.value) + unit(g.metric));
   }
 
-  function periodText(p, period, date) {
+  function periodText(p, g) {
+    var period = g.period;
     var when = period === 'year' ? 'this year' : period === 'month' ? 'this month' : 'this week';
     if (p.end < today) when = 'that ' + period;
-    return p.count + ' of ' + (p.targetOp === 'max' ? 'at most ' : '') + p.target + ' ' + when;
+    return amount(p, g) + ' ' + when;
+  }
+  function amount(p, g) {
+    return num(p.count) + ' of ' + (p.targetOp === 'max' ? 'at most ' : '') + num(p.target) + (g.rule === 'sum' ? unit(g.metric) : '');
   }
   function bar(p) {
     var w = p.target ? Math.min(100, p.count / p.target * 100) : (p.count ? 100 : 0);
@@ -205,14 +229,14 @@
       html += '<div class="card"><div class="goal"><div class="text"><div class="name">' + esc(g.name) + '</div>' +
         (text ? '<div class="soft">' + text + '</div>' : '') +
         (r.changed ? '<button class="link" data-do="clear" data-id="' + esc(g.id) + '">Changed by you. Undo</button>' : '') +
-        '</div><div class="answers' + (g.targetOp === 'max' ? ' limit' : '') + '" role="group" aria-label="' + esc(g.name) + '">' +
+        '</div>' + (g.rule === 'sum' ? '' : '<div class="answers' + (g.targetOp === 'max' ? ' limit' : '') + '" role="group" aria-label="' + esc(g.name) + '">' +
         '<button class="yes' + (r.met === true ? ' on' : '') + '" data-do="answer" data-value="1" data-id="' + esc(g.id) +
         '" aria-label="Yes" aria-pressed="' + (r.met === true) + '">✓</button>' +
         '<button class="no' + (r.met === false && !rest ? ' on' : '') + '" data-do="answer" data-value="0" data-id="' + esc(g.id) +
-        '" aria-label="No" aria-pressed="' + (r.met === false && !rest) + '">✕</button></div></div>';
+        '" aria-label="No" aria-pressed="' + (r.met === false && !rest) + '">✕</button></div>') + '</div>';
       if (g.period !== 'day') {
         var p = Rules.progress(g, goals, date, data);
-        html += bar(p) + '<div class="soft">' + periodText(p, g.period, date) + '</div>';
+        html += bar(p) + '<div class="soft">' + periodText(p, g) + '</div>';
       }
       html += '</div>';
     });
@@ -250,12 +274,12 @@
       }
       var s = Rules.yearSummary(g, goals, year, data), p = s.current, text, side;
       if (g.period === 'year') {
-        text = p.count + ' of ' + (p.targetOp === 'max' ? 'at most ' : '') + p.target;
+        text = amount(p, g);
         side = pace(g, p);
       } else {
         var done = s.met + s.missed + s.unknown + (g.period === 'day' ? 0 : s.open);
         text = s.met + ' of ' + done + ' ' + g.period + (done === 1 ? '' : 's') + ' met';
-        side = g.period === 'day' || p.end < today ? '' : periodText(p, g.period, today);
+        side = g.period === 'day' || p.end < today ? '' : periodText(p, g);
         if (s.unknown) side += (side ? ' · ' : '') + s.unknown + ' without enough data';
         p = { target: done, count: s.met, status: '' };
       }
@@ -280,7 +304,7 @@
     if (start < p.start) start = p.start;
     var end = g.to < p.end ? g.to : p.end;
     var even = Math.floor(p.target * (Rules.daysBetween(start, today) + 1) / (Rules.daysBetween(start, end) + 1));
-    return p.count >= even ? 'On track (an even pace would be ' + even + ')' : 'Behind an even pace of ' + even;
+    return p.count >= even ? 'On track (an even pace would be ' + num(even) + ')' : 'Behind an even pace of ' + num(even);
   }
 
   function goalsScreen() {
@@ -298,19 +322,25 @@
       }
     }
     html += '<button class="primary wide" data-do="add">Add a goal</button><h2>Connections</h2><div class="card">';
-    html += source('Oura', status.oura, 'oura') + source('Garmin', status.garmin, 'garmin');
+    html += source('Oura', status.oura, 'oura') + denied('Oura', status.oura && status.denied.oura, true) +
+      source('Garmin', status.garmin, 'garmin') + denied('Garmin', status.garmin && status.denied.garmin, false);
     if (status.oura || status.garmin) {
       html += '<p class="soft">' + (status.minutesSinceImport === null ? 'Nothing imported yet.' :
         'Last import ' + ago(status.minutesSinceImport) + '.') +
         (status.historyNext ? ' Importing older days, now at ' + long(status.historyNext) + '.' : '') + '</p>' +
         '<div class="actions" style="margin-top:0"><button class="plain" data-do="import">Import now</button>' +
-        '<button class="plain" data-do="history">Import history</button></div>';
+        '<button class="plain" data-do="history">Import history</button></div>' +
+        '<button class="plain wide" data-do="groups" style="margin-top:10px">Choose what to import</button>';
     }
     return html + '</div><p><a class="link" target="_blank" href="' + esc(status.sheetUrl) + '">Open the Google Sheet</a></p>';
   }
   function source(name, on, key) {
     return '<div class="row" style="align-items:center"><span><b>' + name + '</b> <span class="soft">' + (on ? 'connected' : 'not connected') +
       '</span></span><button class="link" data-do="connect-' + key + '">' + (on ? 'Change' : 'Connect') + '</button></div>';
+  }
+  function denied(name, parts, canApprove) {
+    return parts ? '<div class="soft">Not available: ' + esc(parts) + '.' +
+      (canApprove ? ' Allow more in Oura\'s portal, then <button class="link" data-do="approve-oura">approve again</button>.' : '') + '</div>' : '';
   }
   function ago(m) { return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; }
 
@@ -334,6 +364,24 @@
     }).join('');
   }
 
+  /** Values you can choose for a goal, sorted by source and group. */
+  function metricOptions(map, chosen, only) {
+    var html = '';
+    ['Oura', 'Garmin'].forEach(function (source) {
+      status.groups.forEach(function (group) {
+        var ids = Object.keys(map).filter(function (id) {
+          var f = map[id];
+          if (f.source !== source || f.group !== group.id || (only && !f[only])) return false;
+          return id === chosen || (group.on && status[source.toLowerCase()]);
+        });
+        if (ids.length) html += '<optgroup label="' + source + ': ' + esc(group.label.toLowerCase()) + '">' + ids.map(function (id) {
+          return '<option value="' + id + '"' + (id === chosen ? ' selected' : '') + '>' + esc(map[id].label + (map[id].unit ? ' (' + map[id].unit + ')' : '')) + '</option>';
+        }).join('') + '</optgroup>';
+      });
+    });
+    return html || '<option value="">Connect Oura or Garmin first</option>';
+  }
+
   var draft = null;
   function editGoal(g) {
     var isNew = !g;
@@ -351,22 +399,24 @@
     if (g.rule === 'activity' && g.metric && !sports[g.metric]) sports[g.metric] = 'Only ' + g.metric.replace(/_/g, ' ');
     var html = '<form id="goal"><h1>' + (isNew ? 'New goal' : 'Edit goal') + '</h1>' +
       '<label>Name<input name="name" required maxlength="80" value="' + esc(g.name) + '" placeholder="Have breakfast"></label>' +
-      '<label>How is it checked?<select name="rule">' + options({ manual: 'I tick it myself', value: 'A measured value',
-        time: 'A time of day', activity: 'A sport from Garmin' }, g.rule) + '</select></label>';
-    if (g.rule === 'value') html += '<label>Value<select name="metric">' + options(Rules.METRICS, g.metric || 'sleep_score') + '</select></label>' +
+      '<label>How is it checked?<select name="rule">' + options({ manual: 'I tick it myself', value: 'A measured value per day', sum: 'A total, added up',
+        time: 'A time of day', activity: 'A sport' }, g.rule) + '</select></label>';
+    if (g.rule === 'value') html += '<label>Value<select name="metric">' + metricOptions(Rules.METRICS, g.metric) + '</select></label>' +
       '<div class="pair"><label>Limit<select name="op">' + options({ min: 'At least', max: 'At most' }, g.op) + '</select></label>' +
       '<label><input name="a" type="number" step="any" required aria-label="Limit value" value="' + esc(g.a) + '" placeholder="85"></label></div>' +
       '<p class="soft">A crown is a score of at least 85.</p>';
-    if (g.rule === 'time') html += '<label>Moment<select name="metric">' + options(Rules.TIMES, g.metric || 'bedtime') + '</select></label>' +
+    if (g.rule === 'time') html += '<label>Moment<select name="metric">' + metricOptions(Rules.TIMES, g.metric) + '</select></label>' +
       '<div class="pair"><label>From<input name="a" type="time" required value="' + esc(g.a) + '"></label>' +
       '<label>Until<input name="b" type="time" required value="' + esc(g.b) + '"></label></div>' +
       '<p class="soft">A night counts for the day you wake up on, as in Oura.</p>';
     if (g.rule === 'activity') html += '<div class="pair"><label>Sport<select name="metric">' + options(sports, g.metric || 'any') + '</select></label>' +
       '<label>Minimum minutes<input name="minMinutes" type="number" min="0" value="' + esc(g.minMinutes) + '" placeholder="0"></label></div>';
-    html += '<label>How often?</label><div style="display:grid;grid-template-columns:1.2fr .8fr 1.2fr;gap:8px">' +
+    if (g.rule === 'sum') html += '<label>Value<select name="metric">' + metricOptions(Rules.METRICS, g.metric, 'sum') + '</select></label>';
+    html += '<label>' + (g.rule === 'sum' ? 'How much in total?' : 'How often?') + '</label><div style="display:grid;grid-template-columns:1.2fr .8fr 1.2fr;gap:8px">' +
       '<select name="targetOp" aria-label="At least or at most">' + options({ min: 'At least', max: 'At most' }, g.targetOp) + '</select>' +
-      '<input name="target" type="number" min="0" required aria-label="Number of times" value="' + esc(g.target) + '">' +
-      '<select name="period" aria-label="Period">' + options({ day: '× a day', week: '× a week', month: '× a month', year: '× a year' }, g.period) + '</select></div>' +
+      '<input name="target" type="number" min="0" step="' + (g.rule === 'sum' ? 'any' : '1') + '" required aria-label="' + (g.rule === 'sum' ? 'Total' : 'Number of times') + '" value="' + esc(g.target) + '">' +
+      '<select name="period" aria-label="Period">' + options(g.rule === 'sum' ? { week: 'a week', month: 'a month', year: 'a year' } :
+        { day: '× a day', week: '× a week', month: '× a month', year: '× a year' }, g.period) + '</select></div>' +
       '<div class="pair"><label>Starts<input name="from" type="date" required value="' + esc(g.from) + '"></label>' +
       '<label>Ends<input name="to" type="date" required value="' + esc(g.to) + '"></label></div>';
     if (!isNew && g.from < today && today <= g.to) html += '<label>Your changes apply</label>' +
@@ -390,7 +440,8 @@
   function connectOura() {
     open('<form id="oura"><h1>Connect Oura</h1><p class="soft">Create an application at ' +
       '<a target="_blank" href="https://developer.ouraring.com/applications">developer.ouraring.com</a> with this redirect address:</p><p><code>' +
-      esc(status.ouraRedirect) + '</code></p><label>Client ID<input name="clientId" required autocomplete="off"></label>' +
+      esc(status.ouraRedirect) + '</code></p><p class="soft">If it asks which data the application may use, allow daily, workout, session, ' +
+      'tag, SpO2, stress and heart health. Goalkeeper doesn\'t need your email address, personal details or detailed heart rate.</p><label>Client ID<input name="clientId" required autocomplete="off"></label>' +
       '<label>Client secret<input name="clientSecret" type="password" required autocomplete="off"></label>' +
       '<div class="actions"><button type="button" class="plain" data-do="close">Cancel</button><button class="primary">Continue</button></div></form>');
   }
@@ -400,6 +451,17 @@
       'Choose one year, so you rarely need to renew it.</p><label>Key<input name="key" type="password" required autocomplete="off"></label>' +
       '<label>Expires on<input name="expires" type="date" required min="' + today + '" value="' + Rules.addDays(today, 365) + '"></label>' +
       '<div class="actions"><button type="button" class="plain" data-do="close">Cancel</button><button class="primary">Connect</button></div></form>');
+  }
+  function chooseGroups() {
+    open('<form id="groups"><h1>What to import</h1>' + status.groups.map(function (g) {
+      return '<label class="choice group"><input type="checkbox" name="group" value="' + g.id + '"' + (g.on ? ' checked' : '') + '><span><b>' +
+        esc(g.label) + '</b><br><span class="soft">' + esc(g.about) + '</span></span></label>';
+    }).join('') + '<p class="soft">Switching something off keeps what is already in your Sheet.</p>' +
+      '<div class="actions"><button type="button" class="plain" data-do="close">Cancel</button><button class="primary">Save</button></div></form>');
+  }
+  function openOura(url) {
+    open('<h1>Almost done</h1><p>Approve access at Oura, then come back here.</p><p><a class="link" target="_blank" href="' + esc(url) +
+      '">Open Oura</a></p><div class="actions"><button class="primary" data-do="oura-done">I have approved it</button></div>');
   }
   function history() {
     open('<form id="history"><h1>Import history</h1><p class="soft">Reads older days in the background. This can take a while; you can close the app.</p>' +
@@ -468,6 +530,8 @@
       });
     },
     history: history,
+    groups: chooseGroups,
+    'approve-oura': function (b) { busy(b, call('approveOura'), openOura); },
     'connect-oura': connectOura,
     'connect-garmin': connectGarmin
   };
@@ -486,6 +550,7 @@
     if (e.target.name !== 'rule') return;
     readGoal();
     draft.metric = draft.a = draft.b = '';
+    if (draft.rule === 'sum' && draft.period === 'day') draft.period = 'week';
     drawGoal();
   });
   document.addEventListener('submit', function (e) {
@@ -501,13 +566,17 @@
         toast('Garmin is connected');
         return refreshAll();
       });
+    } else if (f.id === 'groups') {
+      var ids = [].filter.call(f.elements.group, function (c) { return c.checked; }).map(function (c) { return c.value; });
+      busy(button, call('saveGroups', ids).then(function () { return call('importNow'); }), function (r) {
+        close();
+        toast(r.problems.length ? r.problems.join(' ') : 'Saved, and the last 7 days are imported. Use Import history for older days.');
+        return refreshAll();
+      });
     } else if (f.id === 'history') {
       busy(button, call('importHistory', f.elements.year.value), function (s) { status = s; close(); render(); });
     } else if (f.id === 'oura') {
-      busy(button, call('connectOura', f.elements.clientId.value, f.elements.clientSecret.value), function (url) {
-        open('<h1>Almost done</h1><p>Approve access at Oura, then come back here.</p><p><a class="link" target="_blank" href="' + esc(url) +
-          '">Open Oura</a></p><div class="actions"><button class="primary" data-do="oura-done">I have approved it</button></div>');
-      });
+      busy(button, call('connectOura', f.elements.clientId.value, f.elements.clientSecret.value), openOura);
     }
   });
   actions['oura-done'] = function (b) {

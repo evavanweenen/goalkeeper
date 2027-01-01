@@ -31,16 +31,18 @@ If you are used to a terminal, you can [upload the files with clasp](#uploading-
 
 In the app, go to **Goals > Connections**.
 
-- **Oura:** create your own application in the [Oura developer portal](https://developer.ouraring.com/applications), using the redirect address shown in the app. If it asks for a website, privacy policy and terms, you can use the pages of this repository as long as you run the app unchanged.
+- **Oura:** create your own application in the [Oura developer portal](https://developer.ouraring.com/applications), using the redirect address shown in the app. If it asks which data the application may use, allow daily, workout, session, tag, SpO2, stress and heart health. If it asks for a website, privacy policy and terms, you can use the pages of this repository as long as you run the app unchanged.
 - **Garmin:** create a [personal API key](https://connect.garmin.com/app/settings/personalApiToken), preferably valid for one year.
 
-Then choose **Import history** to fetch older days. Never share your keys, and don't post them in an issue.
+Under **Choose what to import** you can switch groups of data on and off. Weight, food and water, menstrual cycle and Oura tags are off until you switch them on. Then choose **Import history** to fetch older days. Never share your keys, and don't post them in an issue.
 
 If the page won't open while several Google accounts are signed in, use a browser profile where only the account that owns the Sheet is signed in.
 
 ## Good to know
 
 - Data is fetched daily around 11:00, and when you open the app if the last import is over an hour old. Each import covers the last 7 days, so late syncs are filled in.
+- Goals can use almost any imported value: per day, such as a sleep score of at least 85, or as a total, such as 150 intensity minutes per week.
+- If both Oura and Garmin are connected, sport goals count the Garmin activities, so that nothing counts twice.
 - A night counts for the day you wake up on, as in Oura. A crown is a score of 85 or higher.
 - If a goal starts in the middle of a week or month, that first period asks for a smaller share.
 - The Garmin key lasts at most a year. You get an email 14, 7 and 1 days before it expires.
@@ -49,7 +51,7 @@ If the page won't open while several Google accounts are signed in, use a browse
 
 ## Changing the app
 
-`src/` is what runs at Google: `.gs` files are the server part, `.html` files the page. `Rules.html` decides when a goal is met.
+`src/` is what runs at Google: `.gs` files are the server part, `.html` files the page. `Rules.html` decides when a goal is met, and `Fields.gs` lists everything that can be imported.
 
 With a recent version of [Node](https://nodejs.org) installed:
 

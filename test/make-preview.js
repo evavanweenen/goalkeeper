@@ -16,10 +16,10 @@ ${read('fake-google.js')}
   };
   const { services, state } = fakeGoogle();
   const api = new Function(...Object.keys(services), ${JSON.stringify(server).replace(/<\//g, '<\\/')} +
-    '\\nreturn { getYear, getStatus, saveAnswer, saveGoal, stopGoal, deleteGoal, copyGoals, importNow, importHistory, connectOura, connectGarmin, setup, upsert_, addDays_ };')(...Object.values(services));
+    '\\nreturn { getYear, getStatus, saveAnswer, saveGoal, stopGoal, deleteGoal, copyGoals, importNow, importHistory, connectOura, connectGarmin, saveGroups, approveOura, setup, upsert_, addDays_ };')(...Object.values(services));
   api.setup();
   state.respond = () => [200, { data: [] }];
-  Object.assign(state.props, { OURA_CLIENT_ID: 'x', GARMIN_KEY: 'k', GARMIN_FROM: '2027-01-01', GARMIN_THROUGH: '2027-06-10', LAST_IMPORT: String(Date.now() - 12 * 60000) });
+  Object.assign(state.props, { OURA_CLIENT_ID: 'x', GARMIN_KEY: 'k', GARMIN_FROM: '2027-01-01', GARMIN_THROUGH: '2027-06-10', DENIED_Oura: 'blood oxygen, workouts', LAST_IMPORT: String(Date.now() - 12 * 60000) });
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const G = (id, name, o) => ({ id, series: id, name, rule: 'manual', metric: '', op: 'min', a: '', b: '', minMinutes: null, target: 1, targetOp: 'min', period: 'day', from: '2027-01-01', to: '2027-12-31', ...o });
@@ -29,18 +29,20 @@ ${read('fake-google.js')}
     G('g3', 'Sleep crowns', { rule: 'value', metric: 'sleep_score', a: '85', period: 'year', target: 150 }),
     G('g4', 'Run', { rule: 'activity', metric: 'running', period: 'week', target: 2, minMinutes: 20 }),
     G('g5', '8,000 steps', { rule: 'value', metric: 'steps', a: '8000' }),
+    G('g7', 'Intensity minutes', { rule: 'sum', metric: 'garmin_intensity_min', period: 'week', target: 150 }),
     G('g6', 'Alcohol', { period: 'week', target: 2, targetOp: 'max' })
   ]);
-  const oura = [], act = [], ans = [];
+  const oura = [], garmin = [], act = [], ans = [];
   for (let d = '2027-01-01'; d <= '2027-06-10'; d = api.addDays_(d, 1)) {
     const today = d === '2027-06-10', bed = 22 * 60 + 5 + Math.floor(rnd() * 95);
     const hm = (m) => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
     oura.push({ date: d, sleep_score: 72 + Math.floor(rnd() * 24), readiness_score: 80, activity_score: 85, bedtime: hm(bed), asleep_at: hm(bed + 12), wake_time: '07:05', sleep_hours: 7.6, steps: today ? 3120 : 5500 + Math.floor(rnd() * 8000) });
+    garmin.push({ date: d, garmin_steps: 9000, garmin_intensity_min: Math.floor(rnd() * 45), garmin_resting_hr: 52 });
     if (rnd() < 0.3) act.push({ id: 'a' + d, date: d, start: '07:30', type: rnd() < 0.7 ? 'running' : 'road_biking', name: 'Morning run', minutes: 25 + Math.floor(rnd() * 30), km: 6 });
     if (!today) ans.push({ date: d, series: 'g1', goal: 'Breakfast', answer: rnd() < 0.8 ? 1 : 0 }, { date: d, series: 'g6', goal: 'Alcohol', answer: rnd() < 0.2 ? 1 : 0 });
   }
   oura[oura.length - 1].sleep_score = 88;
-  api.upsert_('Oura', oura); api.upsert_('Garmin_Activities', act); api.upsert_('Checkins', ans);
+  api.upsert_('Oura', oura); api.upsert_('Garmin_Daily', garmin); api.upsert_('Garmin_Activities', act); api.upsert_('Checkins', ans);
   window.testState = state;
   const runner = (ok, fail) => new Proxy({}, { get: (_, k) =>
     k === 'withSuccessHandler' ? (f) => runner(f, fail) : k === 'withFailureHandler' ? (f) => runner(ok, f) :

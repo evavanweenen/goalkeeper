@@ -17,32 +17,52 @@ function getYear(year) {
   year = Number(year);
   var from = addDays_(year + '-01-01', -7), to = addDays_(year + '-12-31', 7);
   function inYear(r) { return r.date >= from && r.date <= to; }
-  function byDate(table) {
-    var out = {};
-    readTable_(table).filter(inYear).forEach(function (r) { out[r.date] = r; });
-    return out;
-  }
   var checkins = {}, activities = {};
   readTable_('Checkins').filter(inYear).forEach(function (c) {
     if (c.answer !== null) (checkins[c.date] = checkins[c.date] || {})[c.series] = c.answer;
   });
-  readTable_('Garmin_Activities').filter(inYear).forEach(function (a) {
-    (activities[a.date] = activities[a.date] || []).push(a);
+  // Oura can contain the same workouts as Garmin, so count only one of them.
+  readTable_(garminConnected_() ? 'Garmin_Activities' : 'Oura_Workouts').filter(inYear).forEach(function (a) {
+    (activities[a.date] = activities[a.date] || []).push({ type: a.type, name: a.name, minutes: a.minutes });
   });
   return {
     year: year, goals: readTable_('Goals'), checkins: checkins, activities: activities,
-    oura: byDate('Oura'), garmin: byDate('Garmin_Daily'), status: getStatus()
+    days: getDays_(inYear), fields: FIELDS, status: getStatus()
   };
+}
+
+/** All daily values as { fields: [names], rows: { date: [values] } }, which keeps the page fast. */
+function getDays_(inYear) {
+  var fields = [], rows = {};
+  Object.keys(TABLES).filter(function (t) { return TABLES[t].daily; }).forEach(function (t) {
+    var start = fields.length, names = TABLES[t].columns.slice(1);
+    fields = fields.concat(names);
+    readTable_(t).filter(inYear).forEach(function (r) {
+      var row = rows[r.date] || (rows[r.date] = []);
+      names.forEach(function (n, i) {
+        if (r[n] !== null && r[n] !== '') row[start + i] = r[n];
+      });
+    });
+  });
+  Object.keys(rows).forEach(function (d) {
+    for (var i = 0; i < rows[d].length; i++) if (rows[d][i] === undefined) rows[d][i] = null;
+  });
+  return { fields: fields, rows: rows };
 }
 
 function getStatus() {
   var props = PropertiesService.getUserProperties(), p = props.getProperties();
+  var groups = enabledGroups_(), sports = garminConnected_() ? 'GARMIN' : 'OURA';
   return {
     oura: ouraConnected_(),
     ouraRedirect: 'https://script.google.com/macros/d/' + ScriptApp.getScriptId() + '/usercallback',
     garmin: garminConnected_(),
-    garminFrom: p.GARMIN_FROM || null,
-    garminThrough: p.GARMIN_THROUGH || null,
+    sportsFrom: p[sports + '_FROM'] || null,
+    sportsThrough: p[sports + '_THROUGH'] || null,
+    groups: GROUPS.map(function (g) {
+      return { id: g.id, label: g.label, about: g.about, on: groups.indexOf(g.id) >= 0 };
+    }),
+    denied: { oura: p.DENIED_Oura || '', garmin: p.DENIED_Garmin || '' },
     garminDaysLeft: garminDaysLeft_(),
     problems: ['Oura', 'Garmin'].filter(function (s) { return p['PROBLEM_' + s]; })
       .map(function (s) { return s + ': ' + p['PROBLEM_' + s]; }),
@@ -145,6 +165,19 @@ function importHistory(year) {
   return getStatus();
 }
 
+/** Switching a group off stops importing it; what is already in the Sheet stays there. */
+function saveGroups(ids) {
+  var known = GROUPS.map(function (g) { return g.id; });
+  PropertiesService.getUserProperties().setProperty('GROUPS',
+    JSON.stringify(known.filter(function (id) { return ids.indexOf(id) >= 0; })));
+  return getStatus();
+}
+
+/** Asks Oura for access again, for example after allowing more in Oura's portal. */
+function approveOura() {
+  return ouraService_().getAuthorizationUrl();
+}
+
 /** Returns the address where you approve access at Oura. */
 function connectOura(clientId, clientSecret) {
   if (!clientId || !clientSecret) throw new Error('Please enter both the client ID and the client secret.');
@@ -164,7 +197,8 @@ function connectGarmin(key, expires) {
   props.setProperty('GARMIN_KEY', key.trim());
   garminToken_ = null;
   try {
-    importGarmin_(addDays_(today_(), -7), today_());
+    var from = addDays_(today_(), -7), result = runParts_(garminParts_(from, today_()), from, today_());
+    if (result.problems.length) throw new Error(result.problems.join(' '));
   } catch (e) {
     if (old) props.setProperty('GARMIN_KEY', old); else props.deleteProperty('GARMIN_KEY');
     throw e;
@@ -183,10 +217,11 @@ function checkGoal_(g) {
   checkDate_(g.to);
   if (!String(g.name || '').trim()) throw new Error('Please give the goal a name.');
   if (g.from > g.to) throw new Error('The end date is before the start date.');
-  if (['manual', 'value', 'time', 'activity'].indexOf(g.rule) < 0) throw new Error('Unknown kind of goal.');
+  if (['manual', 'value', 'sum', 'time', 'activity'].indexOf(g.rule) < 0) throw new Error('Unknown kind of goal.');
   if (['day', 'week', 'month', 'year'].indexOf(g.period) < 0) throw new Error('Unknown period.');
   if (!(Number(g.target) >= (g.targetOp === 'max' ? 0 : 1))) throw new Error('Please enter how often.');
   if (g.rule === 'value' && (g.a === '' || isNaN(g.a))) throw new Error('Please enter the limit.');
+  if (g.rule === 'sum' && g.period === 'day') throw new Error('A total needs a week, month or year.');
   if (g.rule === 'time' && !(/^\d\d:\d\d$/.test(g.a) && /^\d\d:\d\d$/.test(g.b))) {
     throw new Error('Please enter both times.');
   }
