@@ -118,7 +118,19 @@ function saveGoal(goal, when, today) {
       var versions = readTable_('Goals').filter(function (g) { return g.series === goal.series; });
       var old = versions.filter(function (g) { return g.id === goal.id; })[0];
       if (!old) throw new Error('This goal no longer exists. Please reload the page.');
-      if (when === 'today' && old.from < today && today <= old.to) {
+      if (old.rule === 'manual' && goal.rule === 'manual' && (old.targetOp === 'max') !== (goal.targetOp === 'max')) {
+        // From "do" to "avoid" or back, "yes" means the opposite. So this becomes a goal of its own, without the old answers.
+        if (old.to < today) throw new Error('This goal has ended. Please make a new goal instead.');
+        goal.series = Utilities.getUuid();
+        if (old.from < today) {
+          old.to = addDays_(today, -1);
+          goal.id = Utilities.getUuid();
+          goal.from = today;
+          upsert_('Goals', [old, goal], true);
+        } else {
+          upsert_('Goals', [goal], true);
+        }
+      } else if (when === 'today' && old.from < today && today <= old.to) {
         old.to = addDays_(today, -1);
         goal.id = Utilities.getUuid();
         goal.from = today;

@@ -327,3 +327,22 @@ test('all years come in one call for the charts', () => {
   assert.deepEqual(all.tags, { 'late meal': ['2027-02-01', '2027-02-02'] });
   assert.ok(!JSON.stringify(all).includes('private'));
 });
+
+test('from doing to avoiding starts again, because yes means the opposite', () => {
+  const { api } = app();
+  const [g] = api.saveGoal(goal({ name: 'No phone in bed', target: 1, period: 'day' }), 'year', '2027-02-10');
+  api.saveAnswer('2027-02-09', g.series, g.name, 1);
+  const avoid = { name: 'Phone in bed', target: 0, targetOp: 'max' };
+  const [old, now] = api.saveGoal({ ...g, ...avoid }, 'year', '2027-02-10');
+  assert.deepEqual([old.name, old.to, old.targetOp], ['No phone in bed', '2027-02-09', 'min']);
+  assert.deepEqual([now.name, now.from, now.target], ['Phone in bed', '2027-02-10', 0]);
+  assert.notEqual(now.series, old.series);
+  assert.equal(api.readTable_('Checkins').length, 1);
+  // started today: no old days to keep
+  const list = api.saveGoal({ ...now, target: 1, targetOp: 'min' }, 'year', '2027-02-10');
+  assert.equal(list.length, 2);
+  assert.notEqual(list[1].series, now.series);
+  // other changes stay the same goal
+  assert.equal(api.saveGoal({ ...list[1], name: 'Read in bed' }, 'year', '2027-02-10')[1].series, list[1].series);
+  assert.throws(() => api.saveGoal({ ...old, ...avoid }, 'year', '2027-02-10'), /has ended/);
+});
