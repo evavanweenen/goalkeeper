@@ -246,6 +246,7 @@
     var goal = ', aiming for ' + (Rules.isTotal(g) ? quantity(p.target, g) : num(p.target)) + (most ? ' at most' : '');
     if (g.period === 'day') when = g.rule === 'amount' && p.start === today ? 'today' : 'that day';
     if (Rules.isTotal(g)) return (p.count ? cap(quantity(p.count, g)) + ' ' : 'Nothing noted ') + when + goal;
+    if (Rules.isAvoid(g)) return (p.count ? cap(times(p.count)) + ' ' : 'Not ') + when + (p.target ? ', up to ' + p.target + ' is okay' : '');
     var did = p.count ? cap(times(p.count)) + ' ' + when : (over ? 'Not ' : 'Not yet ') + when;
     if (!most && p.count >= p.target) return did + (over ? ', as you planned' : '. Done for ' + when + '!');
     return did + goal;
@@ -402,9 +403,10 @@
       (text ? '<small>' + text + '</small>' : '') + (p ? meter(p, g) + '<small>' + progressText(p, g) + '</small>' : '') +
       (r.changed && !asking ? '<small>Changed by you</small>' : '');
     if (asking) {
+      if (Rules.isAvoid(g)) html += '<small>Did it happen?</small>';
       html += '<div class="ask" role="group" aria-label="' + esc(g.name) + '">' + (once ? [1] : [0, 1]).map(function (v) {
         var on = r.met === !!v;
-        return '<button class="pill' + (v && !most ? ' go' : '') + (on ? ' on' : '') + '" data-do="answer" data-value="' + v + '"' + id + ' aria-pressed="' + on + '">' +
+        return '<button class="pill' + (!!v !== most ? ' go' : '') + (on ? ' on' : '') + '" data-do="answer" data-value="' + v + '"' + id + ' aria-pressed="' + on + '">' +
           (on ? icon('check') : '') + (once ? date === today ? 'Done today' : 'Done this day' : v ? 'Yes' : most ? 'No' : 'Not today') + '</button>';
       }).join('') + (r.changed ? '<button class="pill" data-do="clear"' + id + '>Use measured value</button>' : '') + '</div>';
     }

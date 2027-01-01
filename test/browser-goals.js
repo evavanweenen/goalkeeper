@@ -216,3 +216,17 @@ test('from doing to avoiding says that it becomes a new goal', async () => {
   assert.equal(made.from, '2027-06-10');
   assert.ok(!before.some((b) => b.series === made.series));
 });
+
+test('a day without it gets the check mark', async () => {
+  await open();
+  await newGoal('Phone in bed');
+  await pick('aim', 'avoid');
+  const { series } = await save();
+  await click('#tabs [data-tab=day]');
+  const card = "[...document.querySelectorAll('.goal')].find((e) => /Phone/.test(e.innerText))";
+  assert.match(await run(card + ".innerText.replace(/\\s+/g, ' ')"), /Did it happen\? No Yes$/);
+  await run(card + ".querySelector('.pill.go').click()");
+  assert.equal(await run(card + ".querySelector('.state.y').getAttribute('aria-label')"), 'Phone in bed: No. Change');
+  await wait(200);
+  assert.equal((await sheet('Checkins')).find((c) => c.series === series).answer, 0);
+});
