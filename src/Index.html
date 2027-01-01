@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <?!= include('Style') ?>
+</head>
+<body>
+  <main id="main" aria-live="polite"><p class="empty">Loading your goals…</p></main>
+  <nav id="tabs" aria-label="Screens">
+    <button data-tab="day">Day</button>
+    <button data-tab="overview">Overview</button>
+    <button data-tab="goals">Goals</button>
+  </nav>
+  <dialog id="dialog"></dialog>
+  <div id="toast" role="status" hidden></div>
+  <?!= include('Rules') ?>
+  <?!= include('App') ?>
+</body>
+</html>

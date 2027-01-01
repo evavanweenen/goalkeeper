@@ -1,0 +1,595 @@
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var years = {};       // loaded data per year
+  var loading = {};
+  var goals = [], status = {};
+  var today = localToday();
+  var state = { tab: 'day', date: today, year: +today.slice(0, 4), goalYear: +today.slice(0, 4) };
+
+  // ---------- talking to the server ----------
+  function call(name) {
+    var args = [].slice.call(arguments, 1);
+    return new Promise(function (ok, fail) {
+      var runner = google.script.run.withSuccessHandler(ok).withFailureHandler(fail);
+      runner[name].apply(runner, args);
+    });
+  }
+
+  function load(year, force) {
+    if (loading[year] && !force) return loading[year];
+    var asked = Date.now();
+    loading[year] = call('getYear', year).then(function (d) {
+      // What you changed while this was loading is newer than what the server sent.
+      [saved, pending].forEach(function (list) {
+        Object.keys(list).forEach(function (k) {
+          var p = list[k];
+          if (!p.time || p.time > asked) setLocal(d, p.date, p.series, p.answer);
+        });
+      });
+      years[year] = d;
+      if (goalsTime < asked) goals = d.goals;
+      status = d.status;
+      render();
+    }).catch(function (e) {
+      delete loading[year];
+      if (!years[year]) $('main').innerHTML = '<div class="empty"><p>Could not load your data.</p><p class="soft">' +
+        esc(e.message) + '</p><button class="plain" data-do="reload">Try again</button></div>';
+      else toast('Could not refresh: ' + e.message);
+    });
+    return loading[year];
+  }
+
+  function dataFor(year) {
+    var d = years[year];
+    return d && {
+      today: today, checkins: d.checkins, oura: d.oura, garmin: d.garmin, activities: d.activities,
+      garminFrom: status.garminFrom, garminThrough: status.garmin ? status.garminThrough : null
+    };
+  }
+
+  function refreshAll() {
+    var open = Object.keys(years);
+    return Promise.all(open.map(function (y) { return load(+y, true); }));
+  }
+
+  // Answers are saved one after the other, so quick taps cannot overtake each other.
+  var pending = {}, saved = {}, goalsTime = 0, queue = Promise.resolve();
+  function answer(goal, date, value) {
+    var key = date + '|' + goal.series;
+    var before = pending[key] ? pending[key].before : ((years[+date.slice(0, 4)].checkins[date] || {})[goal.series]);
+    var item = pending[key] = { date: date, series: goal.series, answer: value, before: before };
+    everyYear(function (d) { setLocal(d, date, goal.series, value); });
+    render();
+    queue = queue.then(function () {
+      if (pending[key] !== item) return; // a newer tap replaces this one
+      return call('saveAnswer', date, goal.series, goal.name, value).then(function () {
+        saved[key] = { date: date, series: goal.series, answer: value, time: Date.now() };
+        if (pending[key] === item) delete pending[key]; else pending[key].before = value;
+      }, function (e) {
+        if (pending[key] !== item) return;
+        delete pending[key];
+        everyYear(function (d) { setLocal(d, date, goal.series, before === undefined ? null : before); });
+        render();
+        toast('Not saved: ' + goal.name + '. Please try again. (' + e.message + ')');
+      });
+    });
+  }
+  function everyYear(f) { Object.keys(years).forEach(function (y) { f(years[y]); }); }
+  function setLocal(d, date, series, value) {
+    var day = d.checkins[date] = d.checkins[date] || {};
+    if (value === null) delete day[series]; else day[series] = value;
+  }
+
+  // ---------- small helpers ----------
+  function localToday() {
+    var n = new Date();
+    return n.getFullYear() + '-' + ('0' + (n.getMonth() + 1)).slice(-2) + '-' + ('0' + n.getDate()).slice(-2);
+  }
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) {
+      return '&#' + c.charCodeAt(0) + ';';
+    });
+  }
+  function fmt(date, options) {
+    options.timeZone = 'UTC';
+    return new Intl.DateTimeFormat('en-GB', options).format(new Date(date + 'T00:00:00Z'));
+  }
+  function long(date) { return fmt(date, { day: 'numeric', month: 'long', year: 'numeric' }); }
+  function toast(text) {
+    var t = $('toast');
+    t.textContent = text;
+    t.hidden = false;
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { t.hidden = true; }, 6000);
+  }
+  function level(share) { return share === null ? '' : share === 0 ? 'l0' : share < 0.5 ? 'l1' : share < 1 ? 'l2' : 'l3'; }
+  function newest(list) { // one row per goal: its latest version
+    var by = {};
+    list.forEach(function (g) { if (!by[g.series] || g.from > by[g.series].from) by[g.series] = g; });
+    return list.filter(function (g) { return by[g.series] === g; });
+  }
+  function inYear(year) {
+    return goals.filter(function (g) { return g.from <= year + '-12-31' && g.to >= year + '-01-01'; });
+  }
+  function hoursText(h) {
+    var m = Math.round(h * 60);
+    return Math.floor(m / 60) + ' h ' + ('0' + m % 60).slice(-2) + ' min';
+  }
+
+  function sportLabel(s) { return Rules.SPORTS[s] ? Rules.SPORTS[s].label : s.replace(/_/g, ' '); }
+  function describe(g) {
+    var what = '';
+    if (g.rule === 'value') {
+      var m = Rules.METRICS[g.metric] || { label: g.metric };
+      what = m.label + (g.op === 'max' ? ' at most ' : ' at least ') + g.a + (m.unit ? ' ' + m.unit : '');
+    } else if (g.rule === 'time') {
+      what = (Rules.TIMES[g.metric] || { label: g.metric }).label + ' between ' + g.a + ' and ' + g.b;
+    } else if (g.rule === 'activity') {
+      what = sportLabel(g.metric) + (g.minMinutes ? ', at least ' + g.minMinutes + ' min' : '');
+    }
+    var often = g.period === 'day' && g.target === 1 && g.targetOp !== 'max' ? 'every day'
+      : (g.targetOp === 'max' ? 'at most ' : '') + g.target + '× per ' + g.period;
+    return what ? what + ', ' + often : often.charAt(0).toUpperCase() + often.slice(1);
+  }
+
+  function measured(g, r) {
+    if (g.rule === 'manual') return '';
+    if (g.rule === 'activity') {
+      if (r.value && r.value.length) return r.value.map(function (a) {
+        return esc(a.name || sportLabel(a.type)) + (a.minutes ? ' (' + a.minutes + ' min)' : '');
+      }).join(', ');
+      return r.value ? 'No activity' : 'No Garmin data yet';
+    }
+    if (r.value === null) return 'No data yet';
+    if (g.rule === 'time') return Rules.TIMES[g.metric].label + ' at ' + esc(r.value);
+    var m = Rules.METRICS[g.metric];
+    if (m.crown && r.value >= 85) return m.label + ' ' + r.value + ' <span class="crown">♛ crown</span>';
+    if (m.unit === 'h') return m.label + ': ' + hoursText(r.value);
+    return m.label + ': ' + r.value.toLocaleString('en-GB') + (m.unit ? ' ' + m.unit : '');
+  }
+
+  function periodText(p, period, date) {
+    var when = period === 'year' ? 'this year' : period === 'month' ? 'this month' : 'this week';
+    if (p.end < today) when = 'that ' + period;
+    return p.count + ' of ' + (p.targetOp === 'max' ? 'at most ' : '') + p.target + ' ' + when;
+  }
+  function bar(p) {
+    var w = p.target ? Math.min(100, p.count / p.target * 100) : (p.count ? 100 : 0);
+    return '<div class="bar ' + p.status + '"><i style="width:' + w + '%"></i></div>';
+  }
+
+  // ---------- screens ----------
+  function render() {
+    [].forEach.call(document.querySelectorAll('#tabs button'), function (b) {
+      if (b.dataset.tab === state.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    var needed = state.tab === 'day' ? +state.date.slice(0, 4) : state.tab === 'overview' ? state.year : +today.slice(0, 4);
+    if (!years[needed]) {
+      $('main').innerHTML = '<p class="empty">Loading ' + needed + '…</p>';
+      load(needed);
+      return;
+    }
+    $('main').innerHTML = { day: dayScreen, overview: overviewScreen, goals: goalsScreen }[state.tab]();
+  }
+
+  function notices() {
+    var list = (status.problems || []).slice();
+    if (status.garminDaysLeft !== null && status.garminDaysLeft <= 14) {
+      list.push(status.garminDaysLeft < 0 ? 'Your Garmin key has expired. Add a new one under Goals.'
+        : 'Your Garmin key expires in ' + status.garminDaysLeft + ' days. Add a new one under Goals.');
+    }
+    return list.map(function (t) { return '<div class="notice">' + esc(t) + '</div>'; }).join('');
+  }
+
+  function dayScreen() {
+    var date = state.date, data = dataFor(+date.slice(0, 4));
+    var name = date === today ? 'Today' : date === Rules.addDays(today, -1) ? 'Yesterday' : fmt(date, { weekday: 'long' });
+    var active = Rules.activeGoals(goals, date);
+    var html = '<div class="head">' +
+      '<button class="arrow" data-do="move" data-by="-1" aria-label="Previous day">‹</button>' +
+      '<button class="title" data-do="calendar"><b>' + name + '</b><span class="soft">' + long(date) + ' ▾</span></button>' +
+      '<button class="arrow" data-do="move" data-by="1" aria-label="Next day"' + (date >= today ? ' disabled' : '') + '>›</button></div>' +
+      notices() + '<div class="pane" id="pane">';
+    if (!active.length) {
+      var upcoming = goals.some(function (g) { return g.from > date; });
+      html += '<div class="empty"><p>' + (upcoming ? 'Your goals start later.' : 'No goals on this day.') + '</p>' +
+        '<button class="primary" data-do="tab" data-tab="goals">' + (upcoming ? 'See goals' : 'Set up goals') + '</button></div>';
+    }
+    active.forEach(function (g) {
+      var r = Rules.dayResult(g, date, data), text = measured(g, r);
+      // A rest day is not a "no" for a goal such as "run 3 times a week".
+      var rest = g.rule === 'activity' && g.period !== 'day' && !r.changed && r.met === false;
+      html += '<div class="card"><div class="goal"><div class="text"><div class="name">' + esc(g.name) + '</div>' +
+        (text ? '<div class="soft">' + text + '</div>' : '') +
+        (r.changed ? '<button class="link" data-do="clear" data-id="' + esc(g.id) + '">Changed by you. Undo</button>' : '') +
+        '</div><div class="answers' + (g.targetOp === 'max' ? ' limit' : '') + '" role="group" aria-label="' + esc(g.name) + '">' +
+        '<button class="yes' + (r.met === true ? ' on' : '') + '" data-do="answer" data-value="1" data-id="' + esc(g.id) +
+        '" aria-label="Yes" aria-pressed="' + (r.met === true) + '">✓</button>' +
+        '<button class="no' + (r.met === false && !rest ? ' on' : '') + '" data-do="answer" data-value="0" data-id="' + esc(g.id) +
+        '" aria-label="No" aria-pressed="' + (r.met === false && !rest) + '">✕</button></div></div>';
+      if (g.period !== 'day') {
+        var p = Rules.progress(g, goals, date, data);
+        html += bar(p) + '<div class="soft">' + periodText(p, g.period, date) + '</div>';
+      }
+      html += '</div>';
+    });
+    return html + '</div>';
+  }
+
+  function monthGrid(year, month, data, picker) {
+    var first = year + '-' + ('0' + month).slice(-2) + '-01', range = Rules.periodRange('month', first);
+    var html = '<div class="grid' + (picker ? ' picker' : '') + '">';
+    if (picker) 'Mo Tu We Th Fr Sa Su'.split(' ').forEach(function (d) { html += '<span>' + d + '</span>'; });
+    for (var i = 0; i < Rules.weekday(first); i++) html += '<span></span>';
+    for (var d = range.start; d <= range.end; d = Rules.addDays(d, 1)) {
+      var share = data ? Rules.dayShare(goals, d, data) : null;
+      html += '<button data-do="open" data-date="' + d + '" class="' + level(share) + (d === today ? ' now' : '') +
+        (picker && d === state.date ? ' chosen' : '') + '"' + (d > today ? ' disabled' : '') + ' aria-label="' + long(d) +
+        (share === null ? '' : ', ' + Math.round(share * 100) + '% met') + '">' + (picker ? +d.slice(8) : '') + '</button>';
+    }
+    return html + '</div>';
+  }
+
+  function yearHead(year, action) {
+    return '<div class="head"><button class="arrow" data-do="' + action + '" data-by="-1" aria-label="Previous year">‹</button>' +
+      '<h1>' + year + '</h1><button class="arrow" data-do="' + action + '" data-by="1" aria-label="Next year">›</button></div>';
+  }
+
+  function overviewScreen() {
+    var year = state.year, data = dataFor(year), mine = newest(inYear(year));
+    var html = yearHead(year, 'year');
+    if (!mine.length) html += '<p class="empty">No goals in ' + year + '.</p>';
+    else html += '<h2 style="margin-top:0">Progress</h2>';
+    mine.forEach(function (g) {
+      if (g.from > today) {
+        html += '<div class="card"><div class="name">' + esc(g.name) + '</div><div class="soft">Starts ' + long(g.from) + '</div></div>';
+        return;
+      }
+      var s = Rules.yearSummary(g, goals, year, data), p = s.current, text, side;
+      if (g.period === 'year') {
+        text = p.count + ' of ' + (p.targetOp === 'max' ? 'at most ' : '') + p.target;
+        side = pace(g, p);
+      } else {
+        var done = s.met + s.missed + s.unknown + (g.period === 'day' ? 0 : s.open);
+        text = s.met + ' of ' + done + ' ' + g.period + (done === 1 ? '' : 's') + ' met';
+        side = g.period === 'day' || p.end < today ? '' : periodText(p, g.period, today);
+        if (s.unknown) side += (side ? ' · ' : '') + s.unknown + ' without enough data';
+        p = { target: done, count: s.met, status: '' };
+      }
+      html += '<div class="card"><div class="row"><b>' + esc(g.name) + '</b><span>' + text + '</span></div>' + bar(p) +
+        '<div class="soft">' + side + '</div></div>';
+    });
+    html += '<h2>Every day</h2><div class="legend soft"><span><i style="background:var(--h3)"></i>All met</span>' +
+      '<span><i style="background:var(--h2)"></i>Half or more</span><span><i style="background:var(--h1)"></i>Under half</span>' +
+      '<span><i style="background:var(--h0)"></i>None</span><span><i style="background:var(--none)"></i>No data</span></div><div class="months">';
+    for (var m = 1; m <= 12; m++) {
+      html += '<div><h3>' + fmt(year + '-' + ('0' + m).slice(-2) + '-01', { month: 'long' }) + '</h3>' + monthGrid(year, m, data) + '</div>';
+    }
+    return html + '</div>';
+  }
+
+  /** For yearly targets: where you would be if you spread them evenly. */
+  function pace(g, p) {
+    if (p.targetOp === 'max' || p.end < today) return '';
+    if (p.count >= p.target) return 'Reached';
+    var start = goals.filter(function (x) { return x.series === g.series; })
+      .reduce(function (m, x) { return x.from < m ? x.from : m; }, g.from);
+    if (start < p.start) start = p.start;
+    var end = g.to < p.end ? g.to : p.end;
+    var even = Math.floor(p.target * (Rules.daysBetween(start, today) + 1) / (Rules.daysBetween(start, end) + 1));
+    return p.count >= even ? 'On track (an even pace would be ' + even + ')' : 'Behind an even pace of ' + even;
+  }
+
+  function goalsScreen() {
+    var year = state.goalYear, mine = newest(inYear(year));
+    var html = yearHead(year, 'goalYear') + notices();
+    mine.forEach(function (g) {
+      var stopped = g.to < year + '-12-31' ? '<div class="soft">Ends ' + long(g.to) + '</div>' : '';
+      html += '<button class="card wide" style="text-align:left" data-do="edit" data-id="' + esc(g.id) + '"><div class="name"><b>' +
+        esc(g.name) + '</b></div><div class="soft">' + esc(describe(g)) + '</div>' + stopped + '</button>';
+    });
+    if (!mine.length) {
+      html += '<p class="empty">No goals for ' + year + ' yet.</p>';
+      if (inYear(year - 1).some(function (g) { return g.to === (year - 1) + '-12-31'; })) {
+        html += '<button class="plain wide" data-do="copy" style="margin-bottom:10px">Copy goals from ' + (year - 1) + '</button>';
+      }
+    }
+    html += '<button class="primary wide" data-do="add">Add a goal</button><h2>Connections</h2><div class="card">';
+    html += source('Oura', status.oura, 'oura') + source('Garmin', status.garmin, 'garmin');
+    if (status.oura || status.garmin) {
+      html += '<p class="soft">' + (status.minutesSinceImport === null ? 'Nothing imported yet.' :
+        'Last import ' + ago(status.minutesSinceImport) + '.') +
+        (status.historyNext ? ' Importing older days, now at ' + long(status.historyNext) + '.' : '') + '</p>' +
+        '<div class="actions" style="margin-top:0"><button class="plain" data-do="import">Import now</button>' +
+        '<button class="plain" data-do="history">Import history</button></div>';
+    }
+    return html + '</div><p><a class="link" target="_blank" href="' + esc(status.sheetUrl) + '">Open the Google Sheet</a></p>';
+  }
+  function source(name, on, key) {
+    return '<div class="row" style="align-items:center"><span><b>' + name + '</b> <span class="soft">' + (on ? 'connected' : 'not connected') +
+      '</span></span><button class="link" data-do="connect-' + key + '">' + (on ? 'Change' : 'Connect') + '</button></div>';
+  }
+  function ago(m) { return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; }
+
+  // ---------- pop-ups ----------
+  function open(html) { $('dialog').innerHTML = html; if (!$('dialog').open) $('dialog').showModal(); }
+  function close() { $('dialog').close(); }
+
+  function calendar(month) { // 'YYYY-MM'
+    var year = +month.slice(0, 4);
+    calendar.month = month;
+    if (!years[year]) load(year).then(function () { if ($('dialog').open && calendar.month === month) calendar(month); });
+    open('<div class="head" style="padding-top:0"><button class="arrow" data-do="month" data-by="-1" aria-label="Previous month">‹</button><b>' +
+      fmt(month + '-01', { month: 'long', year: 'numeric' }) + '</b><button class="arrow" data-do="month" data-by="1" aria-label="Next month"' +
+      (month >= today.slice(0, 7) ? ' disabled' : '') + '>›</button></div>' + monthGrid(year, +month.slice(5), dataFor(year), true) +
+      '<div class="actions"><button class="plain" data-do="open" data-date="' + today + '">Today</button><button class="plain" data-do="close">Close</button></div>');
+  }
+
+  function options(map, chosen) {
+    return Object.keys(map).map(function (k) {
+      return '<option value="' + esc(k) + '"' + (k === chosen ? ' selected' : '') + '>' + esc(map[k].label || map[k]) + '</option>';
+    }).join('');
+  }
+
+  var draft = null;
+  function editGoal(g) {
+    var isNew = !g;
+    var year = state.goalYear, thisYear = +today.slice(0, 4);
+    draft = isNew ? { name: '', rule: 'manual', metric: '', op: 'min', a: '', b: '', minMinutes: null, target: 1, targetOp: 'min',
+      period: 'day', from: year === thisYear ? today : year + '-01-01', to: year + '-12-31' } : Object.assign({}, g);
+    drawGoal();
+  }
+
+  function drawGoal() {
+    var g = draft, isNew = !g.id, sports = Object.assign({}, Rules.SPORTS);
+    everyYear(function (d) { Object.keys(d.activities).forEach(function (k) {
+      d.activities[k].forEach(function (a) { if (!sports[a.type]) sports[a.type] = 'Only ' + a.type.replace(/_/g, ' '); });
+    }); });
+    if (g.rule === 'activity' && g.metric && !sports[g.metric]) sports[g.metric] = 'Only ' + g.metric.replace(/_/g, ' ');
+    var html = '<form id="goal"><h1>' + (isNew ? 'New goal' : 'Edit goal') + '</h1>' +
+      '<label>Name<input name="name" required maxlength="80" value="' + esc(g.name) + '" placeholder="Have breakfast"></label>' +
+      '<label>How is it checked?<select name="rule">' + options({ manual: 'I tick it myself', value: 'A measured value',
+        time: 'A time of day', activity: 'A sport from Garmin' }, g.rule) + '</select></label>';
+    if (g.rule === 'value') html += '<label>Value<select name="metric">' + options(Rules.METRICS, g.metric || 'sleep_score') + '</select></label>' +
+      '<div class="pair"><label>Limit<select name="op">' + options({ min: 'At least', max: 'At most' }, g.op) + '</select></label>' +
+      '<label><input name="a" type="number" step="any" required aria-label="Limit value" value="' + esc(g.a) + '" placeholder="85"></label></div>' +
+      '<p class="soft">A crown is a score of at least 85.</p>';
+    if (g.rule === 'time') html += '<label>Moment<select name="metric">' + options(Rules.TIMES, g.metric || 'bedtime') + '</select></label>' +
+      '<div class="pair"><label>From<input name="a" type="time" required value="' + esc(g.a) + '"></label>' +
+      '<label>Until<input name="b" type="time" required value="' + esc(g.b) + '"></label></div>' +
+      '<p class="soft">A night counts for the day you wake up on, as in Oura.</p>';
+    if (g.rule === 'activity') html += '<div class="pair"><label>Sport<select name="metric">' + options(sports, g.metric || 'any') + '</select></label>' +
+      '<label>Minimum minutes<input name="minMinutes" type="number" min="0" value="' + esc(g.minMinutes) + '" placeholder="0"></label></div>';
+    html += '<label>How often?</label><div style="display:grid;grid-template-columns:1.2fr .8fr 1.2fr;gap:8px">' +
+      '<select name="targetOp" aria-label="At least or at most">' + options({ min: 'At least', max: 'At most' }, g.targetOp) + '</select>' +
+      '<input name="target" type="number" min="0" required aria-label="Number of times" value="' + esc(g.target) + '">' +
+      '<select name="period" aria-label="Period">' + options({ day: '× a day', week: '× a week', month: '× a month', year: '× a year' }, g.period) + '</select></div>' +
+      '<div class="pair"><label>Starts<input name="from" type="date" required value="' + esc(g.from) + '"></label>' +
+      '<label>Ends<input name="to" type="date" required value="' + esc(g.to) + '"></label></div>';
+    if (!isNew && g.from < today && today <= g.to) html += '<label>Your changes apply</label>' +
+      '<label class="choice"><input type="radio" name="when" value="today" checked>from today; earlier days stay the same</label>' +
+      '<label class="choice"><input type="radio" name="when" value="year">to all days, also earlier ones</label>';
+    html += '<div class="actions"><button type="button" class="plain" data-do="close">Cancel</button><button class="primary">Save goal</button></div>';
+    if (!isNew) html += '<div class="actions">' + (g.from < today && today <= g.to ? '<button type="button" class="plain" data-do="stop">Stop goal</button>' : '') +
+      '<button type="button" class="plain danger" data-do="delete">Delete goal</button></div>';
+    open(html + '</form>');
+  }
+
+  function readGoal() {
+    var f = $('goal');
+    ['name', 'rule', 'metric', 'op', 'a', 'b', 'minMinutes', 'target', 'targetOp', 'period', 'from', 'to'].forEach(function (k) {
+      if (f.elements[k]) draft[k] = f.elements[k].value;
+    });
+    draft.target = Number(draft.target);
+    draft.minMinutes = draft.minMinutes ? Number(draft.minMinutes) : null;
+  }
+
+  function connectOura() {
+    open('<form id="oura"><h1>Connect Oura</h1><p class="soft">Create an application at ' +
+      '<a target="_blank" href="https://developer.ouraring.com/applications">developer.ouraring.com</a> with this redirect address:</p><p><code>' +
+      esc(status.ouraRedirect) + '</code></p><label>Client ID<input name="id" required autocomplete="off"></label>' +
+      '<label>Client secret<input name="secret" type="password" required autocomplete="off"></label>' +
+      '<div class="actions"><button type="button" class="plain" data-do="close">Cancel</button><button class="primary">Continue</button></div></form>');
+  }
+  function connectGarmin() {
+    open('<form id="garmin"><h1>Connect Garmin</h1><p class="soft">Create a key at ' +
+      '<a target="_blank" href="https://connect.garmin.com/app/settings/personalApiToken">connect.garmin.com</a>. ' +
+      'Choose one year, so you rarely need to renew it.</p><label>Key<input name="key" type="password" required autocomplete="off"></label>' +
+      '<label>Expires on<input name="expires" type="date" required min="' + today + '" value="' + Rules.addDays(today, 365) + '"></label>' +
+      '<div class="actions"><button type="button" class="plain" data-do="close">Cancel</button><button class="primary">Connect</button></div></form>');
+  }
+  function history() {
+    open('<form id="history"><h1>Import history</h1><p class="soft">Reads older days in the background. This can take a while; you can close the app.</p>' +
+      '<label>Starting in<input name="year" type="number" min="2013" max="' + today.slice(0, 4) + '" required value="' + (today.slice(0, 4) - 1) + '"></label>' +
+      '<div class="actions"><button type="button" class="plain" data-do="close">Cancel</button><button class="primary">Start</button></div></form>');
+  }
+
+  /** Runs a server call for a button, showing that it is busy and what went wrong. */
+  function busy(button, promise, done) {
+    var text = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Busy…';
+    promise.then(done).catch(function (e) { toast(e.message); }).then(function () {
+      button.disabled = false;
+      button.textContent = text;
+    });
+  }
+  function goalsChanged(list) {
+    goals = list;
+    goalsTime = Date.now();
+    close();
+    render();
+  }
+
+  // ---------- events ----------
+  function go(date) {
+    if (date > today) return;
+    state.date = date;
+    state.tab = 'day';
+    render();
+  }
+  function find(id) { return goals.filter(function (g) { return g.id === id; })[0]; }
+
+  var actions = {
+    tab: function (b) { state.tab = b.dataset.tab; render(); scrollTo(0, 0); },
+    reload: function () { render(); },
+    move: function (b) { slide(+b.dataset.by); },
+    calendar: function () { calendar(state.date.slice(0, 7)); },
+    month: function (b) {
+      var m = calendar.month + '-15';
+      calendar(Rules.addDays(m, +b.dataset.by * 30).slice(0, 7));
+    },
+    open: function (b) { if ($('dialog').open) close(); go(b.dataset.date); scrollTo(0, 0); },
+    close: close,
+    year: function (b) { state.year += +b.dataset.by; render(); },
+    goalYear: function (b) { state.goalYear += +b.dataset.by; render(); },
+    answer: function (b) {
+      var g = find(b.dataset.id), value = +b.dataset.value;
+      var now = (years[+state.date.slice(0, 4)].checkins[state.date] || {})[g.series];
+      answer(g, state.date, now === value ? null : value); // tapping again clears it
+    },
+    clear: function (b) { answer(find(b.dataset.id), state.date, null); },
+    add: function () { editGoal(null); },
+    edit: function (b) { editGoal(find(b.dataset.id)); },
+    copy: function (b) { busy(b, call('copyGoals', state.goalYear), goalsChanged); },
+    stop: function (b) {
+      if (sure(b, 'Tap again to stop')) busy(b, call('stopGoal', draft.series, today), goalsChanged);
+    },
+    delete: function (b) {
+      if (sure(b, 'Delete with all answers?')) busy(b, call('deleteGoal', draft.series), goalsChanged);
+    },
+    import: function (b) {
+      busy(b, call('importNow'), function (r) {
+        toast(r.problems.length ? r.problems.join(' ') : 'Imported');
+        return refreshAll();
+      });
+    },
+    history: history,
+    'connect-oura': connectOura,
+    'connect-garmin': connectGarmin
+  };
+  function sure(b, question) {
+    if (b.dataset.sure) return true;
+    b.dataset.sure = '1';
+    b.textContent = question;
+    return false;
+  }
+
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-do],[data-tab]');
+    if (b && !b.disabled) actions[b.dataset.do || 'tab'](b);
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target.name !== 'rule') return;
+    readGoal();
+    draft.metric = draft.a = draft.b = '';
+    drawGoal();
+  });
+  document.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.target, button = f.querySelector('.primary');
+    if (f.id === 'goal') {
+      readGoal();
+      var when = f.elements.when ? f.elements.when.value : 'year';
+      busy(button, call('saveGoal', draft, when, today), goalsChanged);
+    } else if (f.id === 'garmin') {
+      busy(button, call('connectGarmin', f.elements.key.value, f.elements.expires.value), function () {
+        close();
+        toast('Garmin is connected');
+        return refreshAll();
+      });
+    } else if (f.id === 'history') {
+      busy(button, call('importHistory', f.elements.year.value), function (s) { status = s; close(); render(); });
+    } else if (f.id === 'oura') {
+      busy(button, call('connectOura', f.elements.id.value, f.elements.secret.value), function (url) {
+        open('<h1>Almost done</h1><p>Approve access at Oura, then come back here.</p><p><a class="link" target="_blank" href="' + esc(url) +
+          '">Open Oura</a></p><div class="actions"><button class="primary" data-do="oura-done">I have approved it</button></div>');
+      });
+    }
+  });
+  actions['oura-done'] = function (b) {
+    busy(b, call('importNow'), function (r) {
+      if (r.problems.length) throw new Error(r.problems.join(' '));
+      close();
+      toast('Oura is connected');
+      return refreshAll();
+    });
+  };
+
+  // ---------- swiping ----------
+  function slide(by) {
+    var next = Rules.addDays(state.date, by), pane = $('pane');
+    if (next > today) { if (pane) reset(pane); return; }
+    var quick = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!pane || quick) return go(next);
+    pane.style.transition = 'transform .13s ease-in, opacity .13s';
+    pane.style.transform = 'translateX(' + -by * 60 + '%)';
+    pane.style.opacity = 0;
+    setTimeout(function () {
+      go(next);
+      var p = $('pane');
+      if (!p) return;
+      p.style.transform = 'translateX(' + by * 30 + '%)';
+      p.style.opacity = 0;
+      p.offsetWidth; // start from there
+      reset(p);
+    }, 130);
+  }
+  function reset(p) {
+    p.style.transition = 'transform .16s ease-out, opacity .16s';
+    p.style.transform = '';
+    p.style.opacity = '';
+  }
+  var touch = null;
+  document.addEventListener('touchstart', function (e) {
+    touch = state.tab === 'day' && !$('dialog').open && e.touches.length === 1
+      ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, sideways: null } : null;
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!touch) return;
+    var dx = e.touches[0].clientX - touch.x, dy = e.touches[0].clientY - touch.y;
+    if (touch.sideways === null && Math.abs(dx) + Math.abs(dy) > 10) touch.sideways = Math.abs(dx) > Math.abs(dy) * 1.3;
+    if (!touch.sideways) return;
+    touch.dx = dx;
+    var p = $('pane');
+    if (p) {
+      p.style.transition = 'none';
+      p.style.transform = 'translateX(' + (dx < 0 && state.date >= today ? dx / 5 : dx) + 'px)';
+    }
+  }, { passive: true });
+  function endTouch() {
+    if (!touch) return;
+    var dx = touch.dx, p = $('pane');
+    touch = null;
+    if (Math.abs(dx) > 60) slide(dx < 0 ? 1 : -1);
+    else if (dx && p) reset(p);
+  }
+  document.addEventListener('touchend', endTouch);
+  document.addEventListener('touchcancel', endTouch);
+  document.addEventListener('keydown', function (e) {
+    if (state.tab !== 'day' || $('dialog').open) return;
+    if (e.key === 'ArrowLeft') slide(-1);
+    if (e.key === 'ArrowRight') slide(1);
+  });
+
+  // ---------- start ----------
+  function start() {
+    load(+today.slice(0, 4), true).then(function () {
+      if (!years[+today.slice(0, 4)] || !(status.oura || status.garmin)) return;
+      if (status.minutesSinceImport !== null && status.minutesSinceImport < 60) return;
+      call('importNow').then(refreshAll).catch(function (e) { toast('Import failed: ' + e.message); });
+    });
+  }
+  // A phone can keep the page open for days: move on to the new day when you come back.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden || localToday() === today) return;
+    var wasToday = state.date === today;
+    today = localToday();
+    if (wasToday) state.date = today;
+    render();
+    start();
+  });
+  start();
+})();
+</script>

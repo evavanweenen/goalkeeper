@@ -1,0 +1,5 @@
+.tools/
+.clasp.json
+.clasprc.json
+test/preview.html
+.deployment-id

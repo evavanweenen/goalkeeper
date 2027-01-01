@@ -1,0 +1,212 @@
+<script>
+/**
+ * Goal calculations. No Google calls and no page access, so test/ can run this file directly.
+ *
+ * Dates are 'YYYY-MM-DD' strings. A night belongs to the day you wake up on (as in Oura).
+ * A goal row is one version of a goal; versions of the same goal share `series`.
+ */
+var Rules = (function () {
+  var DAY = 86400000;
+
+  // `running` metrics keep growing during the day, so today's value is not final yet.
+  var METRICS = {
+    sleep_score:     { label: 'Sleep score', source: 'oura', crown: true },
+    readiness_score: { label: 'Readiness score', source: 'oura', crown: true },
+    activity_score:  { label: 'Activity score', source: 'oura', crown: true, running: true },
+    sleep_hours:     { label: 'Hours of sleep', source: 'oura', unit: 'h' },
+    deep_hours:      { label: 'Hours of deep sleep', source: 'oura', unit: 'h' },
+    rem_hours:       { label: 'Hours of REM sleep', source: 'oura', unit: 'h' },
+    hrv:             { label: 'Night HRV', source: 'oura', unit: 'ms' },
+    lowest_hr:       { label: 'Lowest night heart rate', source: 'oura', unit: 'bpm' },
+    steps:           { label: 'Steps (Oura)', source: 'oura', running: true },
+    garmin_steps:    { label: 'Steps (Garmin)', source: 'garmin', running: true }
+  };
+  var TIMES = {
+    bedtime:   { label: 'Went to bed' },
+    asleep_at: { label: 'Fell asleep' },
+    wake_time: { label: 'Got up' }
+  };
+  // Garmin has many sub-types (trail_running, indoor_cycling...). These groups catch them all.
+  var SPORTS = {
+    any:      { label: 'Any sport', match: /./ },
+    running:  { label: 'Running', match: /running/ },
+    cycling:  { label: 'Cycling', match: /cycling|biking|bike|bmx/ },
+    swimming: { label: 'Swimming', match: /swimming/ },
+    strength: { label: 'Strength', match: /strength/ },
+    yoga:     { label: 'Yoga', match: /yoga/ },
+    pilates:  { label: 'Pilates', match: /pilates/ },
+    walking:  { label: 'Walking or hiking', match: /walking|hiking/ },
+    climbing: { label: 'Climbing', match: /climbing|bouldering/ },
+    rowing:   { label: 'Rowing', match: /rowing/ }
+  };
+
+  function ms(d) { return Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)); }
+  function iso(t) { return new Date(t).toISOString().slice(0, 10); }
+  function addDays(d, n) { return iso(ms(d) + n * DAY); }
+  function daysBetween(a, b) { return Math.round((ms(b) - ms(a)) / DAY); }
+  function weekday(d) { return (new Date(ms(d)).getUTCDay() + 6) % 7; } // Monday = 0
+
+  function periodRange(period, date) {
+    if (period === 'day') return { start: date, end: date };
+    if (period === 'week') {
+      var monday = addDays(date, -weekday(date));
+      return { start: monday, end: addDays(monday, 6) };
+    }
+    if (period === 'month') {
+      var y = +date.slice(0, 4), m = +date.slice(5, 7);
+      return { start: date.slice(0, 8) + '01', end: iso(Date.UTC(y, m, 0)) };
+    }
+    return { start: date.slice(0, 4) + '-01-01', end: date.slice(0, 4) + '-12-31' };
+  }
+
+  function minutes(t) { return +t.slice(0, 2) * 60 + +t.slice(3, 5); }
+  /** Works across midnight: 23:00 to 00:30 contains 00:10. */
+  function inWindow(t, from, to) {
+    var span = (minutes(to) - minutes(from) + 1440) % 1440;
+    return (minutes(t) - minutes(from) + 1440) % 1440 <= span;
+  }
+
+  function sportMatches(sport, type) {
+    return SPORTS[sport] ? SPORTS[sport].match.test(type || '') : sport === type;
+  }
+
+  function isActive(goal, date) { return goal.from <= date && date <= goal.to; }
+  function activeGoals(goals, date) {
+    return goals.filter(function (g) { return isActive(g, date); });
+  }
+
+  /** What the data says, ignoring manual changes. met: true, false or null (not known). */
+  function automatic(goal, date, data) {
+    var none = { met: null, count: 0, value: null };
+    if (goal.rule === 'manual') return none;
+
+    if (goal.rule === 'activity') {
+      var hits = (data.activities[date] || []).filter(function (a) {
+        return sportMatches(goal.metric, a.type) && (a.minutes || 0) >= (goal.minMinutes || 0);
+      });
+      if (hits.length) return { met: true, count: hits.length, value: hits };
+      // No activity only means something once Garmin has been read for that whole day.
+      var complete = data.garminFrom && data.garminFrom <= date && date < data.garminThrough;
+      return complete ? { met: false, count: 0, value: [] } : none;
+    }
+
+    var metric = METRICS[goal.metric];
+    var row = (metric && metric.source === 'garmin' ? data.garmin : data.oura)[date];
+    var value = row ? row[goal.metric] : null;
+    if (value === null || value === undefined || value === '') return none;
+
+    var met;
+    if (goal.rule === 'time') {
+      met = inWindow(value, goal.a, goal.b);
+    } else {
+      met = goal.op === 'max' ? value <= +goal.a : value >= +goal.a;
+      if (metric.running && date >= data.today && !(goal.op !== 'max' && met)) met = null;
+    }
+    return { met: met, count: met ? 1 : 0, value: value };
+  }
+
+  /** Result for one day, with a manual answer taking priority. */
+  function dayResult(goal, date, data) {
+    var auto = automatic(goal, date, data);
+    var answer = (data.checkins[date] || {})[goal.series];
+    if (answer === undefined || answer === null) {
+      return { met: auto.met, count: auto.count, value: auto.value, changed: false };
+    }
+    return {
+      met: !!answer,
+      count: answer ? Math.max(1, auto.count) : 0,
+      value: auto.value,
+      changed: goal.rule !== 'manual'
+    };
+  }
+
+  /**
+   * Progress in the week, month... that contains `date`.
+   * status: 'met', 'missed', 'open' (still running) or 'unknown' (missing data could change it).
+   */
+  function progress(goal, goals, date, data) {
+    var versions = goals.filter(function (g) { return g.series === goal.series; });
+    var range = periodRange(goal.period, date);
+    var count = 0, unknown = 0, active = 0, last = goal;
+    for (var d = range.start; d <= range.end; d = addDays(d, 1)) {
+      var v = versions.filter(function (g) { return isActive(g, d); })[0];
+      if (!v) continue;
+      active++;
+      if (d > data.today) continue;
+      last = v;
+      var r = dayResult(v, d, data);
+      count += r.count;
+      if (r.met === null) unknown++;
+    }
+
+    var target = last.target;
+    var total = daysBetween(range.start, range.end) + 1;
+    // A goal that starts mid-week only asks for its share of that week.
+    if ((goal.period === 'week' || goal.period === 'month') && active < total) {
+      target = Math.round(target * active / total);
+      if (last.targetOp !== 'max') target = Math.max(1, target);
+    }
+
+    var over = range.end < data.today, status;
+    if (last.targetOp === 'max') {
+      if (count > target) status = 'missed';
+      else if (!over) status = 'open';
+      else status = count + unknown > target ? 'unknown' : 'met';
+    } else if (count >= target) {
+      status = 'met';
+    } else if (!over) {
+      status = 'open';
+    } else {
+      status = count + unknown >= target ? 'unknown' : 'missed';
+    }
+    return {
+      count: count, target: target, targetOp: last.targetOp, unknown: unknown,
+      status: status, start: range.start, end: range.end
+    };
+  }
+
+  /**
+   * Share of goals met on a day, for the calendar colours; null when there is nothing to show.
+   * Rest days don't count against sport goals, and "at most" goals are left out, because
+   * "yes" is not an achievement there.
+   */
+  function dayShare(goals, date, data) {
+    if (date > data.today) return null;
+    var met = 0, total = 0;
+    activeGoals(goals, date).forEach(function (g) {
+      if (g.targetOp === 'max') return;
+      var r = dayResult(g, date, data);
+      if (r.met === null) return;
+      if (g.rule === 'activity' && g.period !== 'day' && !r.met) return;
+      total++;
+      if (r.met) met++;
+    });
+    return total ? met / total : null;
+  }
+
+  /** Whole-year summary of one goal: finished periods met, missed and incomplete. */
+  function yearSummary(goal, goals, year, data) {
+    var versions = goals.filter(function (g) { return g.series === goal.series; });
+    var first = versions.reduce(function (m, g) { return g.from < m ? g.from : m; }, goal.from);
+    var end = versions.reduce(function (m, g) { return g.to > m ? g.to : m; }, goal.to);
+    if (first < year + '-01-01') first = year + '-01-01';
+    if (end > year + '-12-31') end = year + '-12-31';
+    if (end > data.today) end = data.today;
+    var out = { met: 0, missed: 0, unknown: 0, open: 0, current: null };
+    for (var d = first; d <= end;) {
+      var p = progress(goal, goals, d, data);
+      out[p.status]++;
+      out.current = p;
+      d = addDays(p.end, 1);
+    }
+    return out;
+  }
+
+  return {
+    METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS,
+    addDays: addDays, daysBetween: daysBetween, weekday: weekday, periodRange: periodRange,
+    inWindow: inWindow, sportMatches: sportMatches, activeGoals: activeGoals,
+    dayResult: dayResult, progress: progress, dayShare: dayShare, yearSummary: yearSummary
+  };
+})();
+</script>
