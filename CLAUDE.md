@@ -38,6 +38,7 @@ People set their own goals. The app doesn't judge, compare or tell them what is 
 - Goal rows are versions: an edit "from today" ends the old row and adds a new one with the same `series`.
 - A goal with rule `sum` adds up a daily value. If its column `a` holds `km`, `hours`, `elevation_m` or `calories`, it adds up a sport instead. For rule `activity`, `a` and `b` are an optional time of day.
 - A goal with rule `amount` is a number you fill in. Its unit is in `metric` and the number is the `answer` in Checkins. No answer means zero.
+- A goal with rule `manual` and `targetOp` `max` is something to avoid (`Rules.isAvoid`): answer 1 means it happened, 0 is a good day, and "not at all" is `target` 0 per day. Switching between do and avoid starts a new `series`, because the old answers would mean the opposite.
 - A night belongs to the day you wake up on. So what you do on a day is compared with the night and day dated one later, but a bedtime with its own date.
 - Connections must stay strict. If you change the method or add habits or health values, `test/stats.test.js` has to keep showing fewer than one false connection on average in simulated data.
 - The chart colours `--chart` and `--mark` were checked for colour blindness on both backgrounds. Check again if you change them.
