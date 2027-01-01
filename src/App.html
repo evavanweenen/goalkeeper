@@ -522,7 +522,8 @@
       var min = Math.round(hours ? size * 60 : size);
       return min ? (min < 60 ? min + ' min' : hoursText(min / 60)) + (time ? diff < 0 ? ' earlier' : ' later' : diff < 0 ? ' less' : ' more') : '';
     }
-    return round(size) ? reading(id, size) + (diff < 0 ? ' lower' : ' higher') : '';
+    var adds = (Rules.METRICS[id] || {}).sum; // '420 more steps', but 'a higher score'
+    return round(size) ? reading(id, size) + (diff < 0 ? adds ? ' less' : ' lower' : adds ? ' more' : ' higher') : '';
   }
   function dayNumber(d) { return Rules.daysBetween('2000-01-01', d); }
   function monthName(d) { return fmt(d, { month: 'long' }); }
@@ -630,7 +631,7 @@
       var total = Rules.isTotal(g), most = g.targetOp === 'max', n = Rules.total(g, goals, range.start, range.end, data), then = Rules.total(g, goals, old.start, old.end, data), text = '';
       function say(x) { return total ? quantity(Math.round(x * 100) / 100, g) : plural(x, 'time'); }
       if (!n && !most) return '';
-      if (then && (most ? n < then : n > then)) text = say(Math.abs(n - then)) + (most ? ' less' : ' more') + ' than in ' + before;
+      if (then && (most ? n < then : n > then)) text = (total ? say(Math.abs(n - then)) : Math.abs(n - then)) + (!most ? ' more' : total ? ' less' : ' fewer') + ' than in ' + before;
       else if (!most && (g.period === 'day' || g.period === 'week')) {
         var best = Stats.cut('week', range.start, range.end).reduce(function (m, w) { return Math.max(m, Rules.total(g, goals, w.start, w.end, data)); }, 0);
         text = 'Your best week: ' + say(best);

@@ -84,6 +84,7 @@ test('a new month starts with a look back at the last one', async () => {
   await until("(document.querySelector('main h1') || {}).textContent === 'Your May'");
   const all = await text('main');
   assert.match(all, /Breakfast \d+ times/);
+  assert.match(all, /Run \d+ times \d+ more than in April/);
   assert.match(all, /Went to bed 2\d:\d\d (\d+ min (earlier|later) than|The same as) in April/);
   await clean('look back');
   await run('testBack()');
