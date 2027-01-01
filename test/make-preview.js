@@ -64,4 +64,5 @@ ${read('fake-google.js')}
 const page = fs.readFileSync(path.join(src, 'Index.html'), 'utf8')
   .replace('<base target="_top">', () => '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Preview</title>')
   .replace(/<\?!= include\('(\w+)'\) \?>/g, (_, f) => (f === 'Rules' ? fake : '') + fs.readFileSync(path.join(src, f + '.html'), 'utf8'));
-fs.writeFileSync(path.join(__dirname, 'preview.html'), page);
+if (require.main === module) fs.writeFileSync(path.join(__dirname, 'preview.html'), page);
+module.exports = page;
