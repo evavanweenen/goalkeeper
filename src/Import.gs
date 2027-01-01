@@ -23,7 +23,9 @@ function dailyImport() {
 
 function importRecent_() {
   var to = today_();
-  return importRange_(addDays_(to, -7), to);
+  var problems = importRange_(addDays_(to, -7), to);
+  PropertiesService.getUserProperties().setProperty('LAST_IMPORT', String(Date.now()));
+  return problems;
 }
 
 /** Imports both sources separately, so a problem with one never blocks the other. */
@@ -49,7 +51,6 @@ function importRange_(from, to) {
       log_(s.name, 'failed', e.message);
     }
   });
-  PropertiesService.getUserProperties().setProperty('LAST_IMPORT', String(Date.now()));
   return problems;
 }
 

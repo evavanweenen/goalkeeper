@@ -288,3 +288,14 @@ test('an activity deleted at Garmin is removed, but never many at once', () => {
   assert.equal(stored(), 5);
   assert.ok(api.readTable_('Log').some((l) => l.status === 'skipped'));
 });
+
+test('importing history does not count as the last import', () => {
+  const { api, state } = app();
+  Object.assign(state.props, { OURA_CLIENT_ID: 'x' });
+  state.respond = answers;
+  api.importHistory(2027);
+  api.continueHistory();
+  assert.equal(state.props.LAST_IMPORT, undefined);
+  api.importRecent_();
+  assert.ok(state.props.LAST_IMPORT);
+});
