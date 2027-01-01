@@ -14,7 +14,7 @@ var Charts = (function () {
   function axis(low, high, time) {
     var steps = time ? [5, 10, 15, 30, 60, 120, 180, 360] : [];
     if (!time) for (var k = -2; k < 7; k++) [1, 2, 5].forEach(function (n) { steps.push(n * Math.pow(10, k)); });
-    if (high <= low) high = low + (time ? 30 : Math.abs(low) * 0.1 || 1);
+    if (high - low < 1e-6) high = low + (time ? 30 : Math.abs(low) * 0.1 || 1);
     var step = steps.filter(function (s) { return Math.ceil(high / s - 1e-9) - Math.floor(low / s + 1e-9) <= 4; })[0] || (high - low) / 3;
     var from = Math.floor(low / step + 1e-9), to = Math.ceil(high / step - 1e-9), ticks = [];
     for (var i = from; i <= to; i++) ticks.push(+(i * step).toFixed(6));

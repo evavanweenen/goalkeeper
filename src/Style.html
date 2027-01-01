@@ -132,13 +132,23 @@
   .chart .pace { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4; }
   .chart .bar-mark, .chart .dot { fill: var(--chart); }
   .chart .dot, .chart .marked, .cursor circle { stroke: var(--card); stroke-width: 2; }
-  .chart .faint { fill: var(--chart); opacity: .4; }
+  .chart .faint { fill: var(--chart); opacity: .55; }
   .chart .marked { fill: var(--mark); }
   .chart .bar-mark.on { fill: var(--strong); }
   .cursor[hidden] { display: none; }
   .cursor path { stroke: var(--soft); }
   .cursor circle { fill: var(--ink); }
   .legend .k-data, .legend .k-pace { width: 18px; height: 0; border-radius: 0; vertical-align: 4px; border-top: 3px solid var(--chart); }
+  .legend .k-dot { background: var(--chart); opacity: .5; width: 7px; height: 7px; border-radius: 50%; vertical-align: 2px; }
+  .legend .k-mark { background: var(--mark); width: 10px; height: 10px; border-radius: 50%; vertical-align: 0; }
+  .legend .k-band { background: var(--empty); opacity: .6; }
+  .centre { text-align: center; margin: 12px 0; } .centre strong { display: inline; color: var(--ink); }
+  .sheet + .sum, .sheet + .list { margin-top: 18px; }
+  .sum + .list { margin-top: 14px; }
+  details { margin-top: 14px; padding: 0 16px; }
+  summary { min-height: 52px; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 15px; }
+  td { padding: 8px 0; border-top: 1px solid var(--line); } td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
   .legend .k-pace { border-top: 2px dashed var(--soft); }
   .months { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 18px; padding: 0 4px; }
   .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
@@ -159,7 +169,7 @@
   .ok { color: var(--strong); }
 
   #tabs { position: fixed; inset: auto 0 0; display: flex; justify-content: center; background: var(--card); padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
-  #tabs button { flex: 1; max-width: 170px; display: grid; justify-items: center; gap: 1px; padding: 6px; border-radius: 16px; font-size: 13px; font-weight: 500; color: var(--soft); }
+  #tabs button { flex: 1; min-width: 0; max-width: 140px; display: grid; justify-items: center; gap: 1px; padding: 6px; border-radius: 16px; font-size: 13px; font-weight: 500; color: var(--soft); }
   #tabs [aria-current] { background: var(--pale); color: var(--strong); font-weight: 600; }
 
   dialog { border: 0; margin: auto auto 0; width: min(560px, 100vw); max-width: none; max-height: 94vh; overflow: auto; overscroll-behavior: contain; background: var(--card); color: var(--ink);

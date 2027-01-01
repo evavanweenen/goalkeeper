@@ -37,6 +37,7 @@ test('axes have round numbers that hold all values', () => {
   assert.deepEqual(Charts.axis(41, 58, false).ticks, [40, 45, 50, 55, 60]);
   assert.deepEqual(Charts.axis(1330, 1450, true).ticks.map(Stats.clock), ['22:00', '23:00', '00:00', '01:00']);
   assert.equal(Charts.axis(5, 5, false).from, 5);
+  assert.ok(Charts.axis(7.6, 7.6000000000001, false).ticks.length > 1);
 });
 
 test('something you do nearly every day shows its average per weekday', () => {

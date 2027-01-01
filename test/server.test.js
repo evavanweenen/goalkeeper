@@ -6,7 +6,7 @@ const { fakeGoogle } = require('./fake-google.js');
 
 const src = path.join(__dirname, '../src');
 const code = fs.readdirSync(src).filter((f) => f.endsWith('.gs')).map((f) => fs.readFileSync(path.join(src, f), 'utf8')).join('\n');
-const NAMES = ['getYear', 'saveAnswer', 'saveGoal', 'stopGoal', 'deleteGoal', 'copyGoals', 'setup', 'dailyImport',
+const NAMES = ['getYear', 'getHistory', 'saveAnswer', 'saveGoal', 'stopGoal', 'deleteGoal', 'copyGoals', 'setup', 'dailyImport',
   'importRecent_', 'importHistory', 'continueHistory', 'connectGarmin', 'clock_', 'readTable_', 'addDays_',
   'saveGroups', 'saveBreak', 'endBreak', 'deleteBreak', 'extendCoverage_', 'FIELDS'];
 
@@ -313,4 +313,13 @@ test('answers can be a number', () => {
   assert.equal(api.getYear(2027).checkins['2027-02-10'][g.series], 2.5);
   assert.throws(() => api.saveAnswer('2027-02-10', g.series, g.name, -1), /number/);
   assert.throws(() => api.saveGoal(goal({ rule: 'amount', metric: '' }), 'year', '2027-02-10'), /what you count/);
+});
+
+test('all years come in one call for the charts', () => {
+  const { api } = app();
+  const g = api.saveGoal(goal({ name: 'Read' }), 'year', '2027-02-10')[0];
+  api.saveAnswer('2025-02-10', g.series, 'Read', 1);
+  api.saveAnswer('2027-02-10', g.series, 'Read', 0);
+  assert.deepEqual(Object.keys(api.getHistory().checkins).sort(), ['2025-02-10', '2027-02-10']);
+  assert.deepEqual(Object.keys(api.getYear(2027).checkins), ['2027-02-10']);
 });

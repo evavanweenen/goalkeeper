@@ -16,7 +16,7 @@ ${read('fake-google.js')}
   };
   const { services, state } = fakeGoogle();
   const api = new Function(...Object.keys(services), ${JSON.stringify(server).replace(/<\//g, '<\\/')} +
-    '\\nreturn { getYear, getStatus, saveAnswer, saveGoal, stopGoal, deleteGoal, copyGoals, importNow, importHistory, connectOura, connectGarmin, saveGroups, approveOura, saveBreak, endBreak, deleteBreak, setup, upsert_, addDays_ };')(...Object.values(services));
+    '\\nreturn { getYear, getHistory, getStatus, saveAnswer, saveGoal, stopGoal, deleteGoal, copyGoals, importNow, importHistory, connectOura, connectGarmin, saveGroups, approveOura, saveBreak, endBreak, deleteBreak, setup, upsert_, addDays_ };')(...Object.values(services));
   api.setup();
   state.respond = () => [200, { data: [] }];
   Object.assign(state.props, { OURA_CLIENT_ID: 'x', GARMIN_KEY: 'k', GARMIN_FROM: '2027-01-01', GARMIN_THROUGH: '2027-06-10', DENIED_Oura: 'blood oxygen, workouts', GARMIN_KEY_EXPIRES: "2028-01-01", LAST_IMPORT: String(Date.now() - 12 * 60000) });
@@ -46,6 +46,17 @@ ${read('fake-google.js')}
     if (!today) ans.push({ date: d, series: 'g1', goal: 'Breakfast', answer: rnd() < 0.8 ? 1 : 0 }, { date: d, series: 'g6', goal: 'Alcohol', answer: rnd() < 0.2 ? 1 : 0 });
   }
   oura[oura.length - 1].sleep_score = 88;
+  // The year before, and a few values that depend on alcohol the evening before.
+  let seed2 = 11;
+  const rnd2 = () => (seed2 = (seed2 * 16807) % 2147483647) / 2147483647;
+  for (let d = '2026-01-01'; d <= '2026-12-31'; d = api.addDays_(d, 1)) {
+    const bed = 22 * 60 + 20 + Math.floor(rnd2() * 130);
+    oura.push({ date: d, sleep_score: 70 + Math.floor(rnd2() * 24), bedtime: String(Math.floor(bed / 60) % 24).padStart(2, '0') + ':' + String(bed % 60).padStart(2, '0'), sleep_hours: 6.5 + Math.floor(rnd2() * 20) / 10, steps: 5000 + Math.floor(rnd2() * 8000) });
+  }
+  oura.forEach((o) => {
+    const drank = ans.some((a) => a.series === 'g6' && a.answer && api.addDays_(a.date, 1) === o.date);
+    Object.assign(o, { hrv: Math.round(52 + 8 * Math.sin(+o.date.slice(5, 7)) + rnd2() * 12 - (drank ? 9 : 0)), lowest_hr: Math.round(50 + rnd2() * 6), deep_hours: Math.round(100 + rnd2() * 80) / 100 });
+  });
   api.upsert_('Oura', oura); api.upsert_('Garmin_Daily', garmin); api.upsert_('Garmin_Activities', act); api.upsert_('Checkins', ans);
   window.testState = state;
   const runner = (ok, fail) => new Proxy({}, { get: (_, k) =>

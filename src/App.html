@@ -16,10 +16,11 @@
     });
   }
 
+  /** Loads one year, or 'all' years together for the Data screen. */
   function load(year, force) {
     if (loading[year] && !force) return loading[year];
     var asked = Date.now();
-    loading[year] = call('getYear', year).then(function (d) {
+    loading[year] = (year === 'all' ? call('getHistory') : call('getYear', +year)).then(function (d) {
       // What you changed while this was loading is newer than what the server sent.
       [saved, pending].forEach(function (list) {
         Object.keys(list).forEach(function (k) {
@@ -63,7 +64,7 @@
 
   function refreshAll() {
     var open = Object.keys(years);
-    return Promise.all(open.map(function (y) { return load(+y, true); }));
+    return Promise.all(open.map(function (y) { return load(y, true); }));
   }
 
   // Answers are saved one after the other, so quick taps cannot overtake each other.
@@ -269,13 +270,13 @@
     [].forEach.call(document.querySelectorAll('#tabs button'), function (b) {
       if (b.dataset.tab === (tab === 'stats' ? 'overview' : tab)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    var needed = tab === 'day' ? +state.date.slice(0, 4) : tab === 'overview' || tab === 'stats' ? state.year : +today.slice(0, 4);
+    var needed = tab === 'data' ? 'all' : tab === 'day' ? +state.date.slice(0, 4) : tab === 'overview' || tab === 'stats' ? state.year : +today.slice(0, 4);
     if (!years[needed]) {
-      show('<p class="empty">Loading ' + needed + '…</p>');
+      show('<p class="empty">Loading ' + (needed === 'all' ? 'all your data' : needed) + '…</p>');
       load(needed);
       return;
     }
-    show({ day: dayScreen, overview: overviewScreen, goals: goalsScreen, settings: settingsScreen, 'new': newScreen, goal: goalScreen, stats: statsScreen }[tab]());
+    show({ day: dayScreen, overview: overviewScreen, goals: goalsScreen, settings: settingsScreen, 'new': newScreen, goal: goalScreen, stats: statsScreen, data: dataScreen }[tab]());
   }
   function goTo(tab) {
     state.tab = tab;
@@ -590,6 +591,106 @@
         tick: function (v) { return Rules.TIMES[g.metric] ? Stats.clock(v) : num(v); }, label: 'Average per month',
         xs: months.map(function (m) { return { x: +m.date.slice(5, 7), text: fmt(m.date, { month: 'short' }) }; })
       }) : '') + '</div>';
+  }
+
+  // ---------- data ----------
+  var SPANS = { week: 'Last 7 days', month: 'Last 30 days', quarter: 'Last 3 months', year: 'Last year', all: 'Everything', own: 'Own dates' };
+  var view = { metric: '', span: 'month', from: '', to: '', mark: '' }; // what you chose on the Data screen
+  try { Object.assign(view, JSON.parse(localStorage.getItem('data'))); } catch (e) { /* not available */ }
+
+  function dataScreen() {
+    var data = dataFor('all'), from = wearables(view.metric), dates = Object.keys(data.days).sort();
+    var html = head('', '<h1>Data</h1>', GEAR);
+    if (!from.length || !dates.length) return html + '<div class="empty"><span class="big">' + icon('chart-line-up') + '</span><p>' +
+      (from.length ? 'Nothing imported yet.' : 'Connect Oura or Garmin, and you can see your sleep, steps and more here.') + '</p><button class="primary" data-tab="settings">Open settings</button></div>';
+    if (!metric(view.metric)) view.metric = metricFrom(from[0], 'sleep_score');
+    var source = (metric(view.metric) || {}).source;
+    html += '<form id="data" class="list sheet">' + (from.length > 1 ? two('source', 'Wearable', { Oura: 'Oura', Garmin: 'Garmin' }, source) : '') +
+      '<div class="pair"><label>Health metric<select name="metric">' + metricOptions(source, view.metric) + '</select></label><label>Period<select name="span">' + options(SPANS, view.span) + '</select></label></div>' +
+      (view.span === 'own' ? '<div class="pair"><label>From<input name="from" type="date" max="' + today + '" value="' + esc(view.from) + '"></label><label>Until<input name="to" type="date" max="' + today + '" value="' + esc(view.to) + '"></label></div>' : '') + '</form>';
+    return html + metricChart(view.metric, data, dates[0]);
+  }
+
+  /** The days to show. `all` starts at the first day that has this metric. */
+  function spanOf(id, data, first) {
+    if (view.span === 'own') return view.from && view.to && view.from <= view.to ? { from: view.from, to: view.to < today ? view.to : today } : null;
+    if (view.span === 'all') {
+      var points = Stats.values(id, data, first, today);
+      return { from: points.length ? points[0].date : first, to: today };
+    }
+    return { from: Rules.addDays(today, 1 - { week: 7, month: 30, quarter: 91, year: 365 }[view.span]), to: today };
+  }
+
+  function metricChart(id, data, first) {
+    var span = spanOf(id, data, first), m = metric(id) || {}, time = !!m.time;
+    if (!span) return '<div class="empty"><p>Choose a first and a last day.</p></div>';
+    function get(a, b) { // today's steps and stress aren't complete yet
+      return Stats.values(id, data, a, b).filter(function (p) { return !(m.running && p.date === today); });
+    }
+    var days = get(span.from, span.to), length = Rules.daysBetween(span.from, span.to) + 1;
+    if (!days.length) return '<div class="empty"><p>No ' + esc(m.label.charAt(0).toLowerCase() + m.label.slice(1)) + ' in this period.</p></div>';
+
+    var ys = days.map(function (p) { return p.y; }), average = Stats.mean(ys);
+    var older = view.span === 'all' ? [] : get(Rules.addDays(span.from, -length), Rules.addDays(span.from, -1));
+    var diff = older.length >= days.length / 2 ? compared(id, average, Stats.mean(older.map(function (p) { return p.y; }))) : null;
+    var low = days.reduce(function (a, p) { return p.y < a.y ? p : a; }), high = days.reduce(function (a, p) { return p.y > a.y ? p : a; });
+    var html = '<div class="sum"><div><em>' + reading(id, low.y) + '</em>' + (time ? 'earliest' : 'lowest') + '</div><div><em>' + reading(id, average) + '</em>average</div><div><em>' +
+      reading(id, high.y) + '</em>' + (time ? 'latest' : 'highest') + '</div></div>' +
+      (diff === null ? '' : '<p class="soft centre">On average ' + (diff ? '<strong>' + diff + '</strong> than' : 'the same as') + ' in the ' + plural(length, 'day') + ' before.</p>');
+
+    var by = length <= 100 ? 'day' : length <= 800 ? 'week' : 'month', middle = { day: 0, week: 3, month: 15 }[by];
+    var points = by === 'day' ? days : Stats.averages(days, by), smooth = by === 'day' && length > 14 ? Stats.smooth(days) : null;
+    var mark = by === 'day' && view.mark ? marker(view.mark, m, data) : null, marked = 0;
+    html += '<div class="list box">' + Charts.draw('metric', {
+      points: points.map(function (p) {
+        var on = mark && mark.on(p.date);
+        if (on) marked++;
+        return { x: dayNumber(p.date) + middle, y: p.y, marked: on, value: reading(id, p.y), text: by === 'day' ? fmt(p.date, { weekday: 'short', day: 'numeric', month: 'long', year: length > 300 ? 'numeric' : undefined }) + (on ? ', ' + view.mark : '')
+          : by === 'week' ? 'average, week of ' + long(p.date) : 'average in ' + fmt(p.date, { month: 'long', year: 'numeric' }) };
+      }),
+      smooth: smooth && smooth.map(function (p) { return { x: dayNumber(p.date), y: p.y }; }), dots: length <= 14, gap: { day: 2, week: 15, month: 63 }[by], height: 230,
+      bands: breaks.map(function (b) { return { from: dayNumber(b.from), to: dayNumber(b.to || today) }; }), from: dayNumber(span.from), to: dayNumber(span.to), time: time,
+      xs: dayTicks(span.from, span.to, length), tick: function (v) { return time ? Stats.clock(v) : num(v); }, label: m.label + ', average ' + reading(id, average)
+    });
+    var paused = breaks.some(function (b) { return b.from <= span.to && (b.to || today) >= span.from; });
+    html += legend((smooth ? [['k-dot', 'Each day'], ['k-data', 'Average of the week around it']] : by === 'day' ? [] : [['k-data', 'Average per ' + by]])
+      .concat(mark ? [['k-mark', mark.label]] : [], paused ? [['k-band', 'Break']] : []));
+    var names = {};
+    goals.forEach(function (g) { if (g.from <= span.to && g.to >= span.from) names[g.name] = g.name; });
+    if (by === 'day' && Object.keys(names).length) html += '<form id="mark"><label>Mark the days of a goal<select name="mark">' + options(Object.assign({ '': 'None' }, names), view.mark) + '</select></label></form>' +
+      (mark && !marked ? '<p class="soft">No such days in this period.</p>' : '');
+    return html + '</div><details class="list"><summary>All numbers</summary><table>' + points.slice().reverse().map(function (p) {
+      return '<tr><td>' + (by === 'month' ? fmt(p.date, { month: 'long', year: 'numeric' }) : (by === 'week' ? 'Week of ' : '') + long(p.date)) + '</td><td>' + reading(id, p.y) + '</td></tr>';
+    }).join('') + '</table></details>';
+  }
+
+  /** Finds the days you did something. Nights are marked when it was the day before, because that is the night that follows. */
+  function marker(name, m, data) {
+    var mine = goals.filter(function (g) { return g.name === name; });
+    return {
+      label: name + (m.group === 'sleep' ? ', the night after' : ''),
+      on: function (date) {
+        return mine.some(function (g) {
+          var own = metric(g.metric), night = g.rule !== 'activity' && own && own.group === 'sleep';
+          var d = m.group === 'sleep' && !night ? Rules.addDays(date, -1) : date;
+          return g.from <= d && d <= g.to && Rules.dayResult(g, d, data).count > 0;
+        });
+      }
+    };
+  }
+
+  function dayTicks(from, to, length) {
+    var out = [];
+    if (length > 800) {
+      for (var y = +from.slice(0, 4) + 1; y <= +to.slice(0, 4); y++) out.push({ x: dayNumber(y + '-01-01'), text: y });
+      return out;
+    }
+    if (length > 60) return monthTicks(from, to, dayNumber);
+    var every = length <= 8 ? 1 : Math.ceil(length / 5);
+    for (var d = Rules.addDays(from, Math.floor(every / 2)); d <= to; d = Rules.addDays(d, every)) {
+      out.push({ x: dayNumber(d), text: fmt(d, every === 1 ? { weekday: 'short' } : { day: 'numeric', month: 'short' }) });
+    }
+    return out;
   }
 
   function goalsScreen() {
@@ -1100,6 +1201,17 @@
     $('often-help').textContent = oftenHelp(draft);
     if ($('manual-help')) $('manual-help').textContent = manualHelp(draft);
     keep();
+  });
+  document.addEventListener('change', function (e) {
+    var f = e.target.form;
+    if (!f || (f.id !== 'data' && f.id !== 'mark')) return;
+    var name = e.target.name;
+    if (name === 'source') view.metric = metricFrom(e.target.value, view.metric); else view[name] = e.target.value;
+    if (name === 'span' && view.span === 'own' && !view.from) Object.assign(view, { from: Rules.addDays(today, -29), to: today });
+    try { localStorage.setItem('data', JSON.stringify(view)); } catch (x) { /* not available */ }
+    render();
+    var again = document.querySelector('#' + f.id + ' [name=' + name + ']' + (name === 'source' ? ':checked' : ''));
+    if (again) again.focus({ preventScroll: true });
   });
   document.addEventListener('submit', function (e) {
     e.preventDefault();

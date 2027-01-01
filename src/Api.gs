@@ -16,30 +16,40 @@ function include(file) {
 function getYear(year) {
   year = Number(year);
   var from = addDays_(year + '-01-01', -7), to = addDays_(year + '-12-31', 7);
-  function inYear(r) { return r.date >= from && r.date <= to; }
+  var out = collect_(function (r) { return r.date >= from && r.date <= to; });
+  out.year = year;
+  return out;
+}
+
+/** The same for all years together, for the charts. */
+function getHistory() {
+  return collect_(function () { return true; });
+}
+
+function collect_(wanted) {
   var checkins = {}, activities = {};
-  readTable_('Checkins').filter(inYear).forEach(function (c) {
+  readTable_('Checkins').filter(wanted).forEach(function (c) {
     if (c.answer !== null) (checkins[c.date] = checkins[c.date] || {})[c.series] = c.answer;
   });
   // Oura can contain the same workouts as Garmin, so count only one of them.
-  readTable_(garminConnected_() ? 'Garmin_Activities' : 'Oura_Workouts').filter(inYear).forEach(function (a) {
+  readTable_(garminConnected_() ? 'Garmin_Activities' : 'Oura_Workouts').filter(wanted).forEach(function (a) {
     (activities[a.date] = activities[a.date] || []).push({
       type: a.type, name: a.name, start: a.start, minutes: a.minutes, km: a.km, calories: a.calories, elevation_m: a.elevation_m
     });
   });
   return {
-    year: year, goals: readTable_('Goals'), checkins: checkins, activities: activities,
-    breaks: readTable_('Breaks'), days: getDays_(inYear), fields: FIELDS, status: getStatus()
+    goals: readTable_('Goals'), checkins: checkins, activities: activities,
+    breaks: readTable_('Breaks'), days: getDays_(wanted), fields: FIELDS, status: getStatus()
   };
 }
 
 /** All daily values as { fields: [names], rows: { date: [values] } }, which keeps the page fast. */
-function getDays_(inYear) {
+function getDays_(wanted) {
   var fields = [], rows = {};
   Object.keys(TABLES).filter(function (t) { return TABLES[t].daily; }).forEach(function (t) {
     var start = fields.length, names = TABLES[t].columns.slice(1);
     fields = fields.concat(names);
-    readTable_(t).filter(inYear).forEach(function (r) {
+    readTable_(t).filter(wanted).forEach(function (r) {
       var row = rows[r.date] || (rows[r.date] = []);
       names.forEach(function (n, i) {
         if (r[n] !== null && r[n] !== '') row[start + i] = r[n];
