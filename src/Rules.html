@@ -81,7 +81,7 @@ var Rules = (function () {
   /** What the data says, ignoring manual changes. met: true, false or null (not known). */
   function automatic(goal, date, data) {
     var none = { met: null, count: 0, value: null };
-    if (goal.rule === 'manual') return none;
+    if (goal.rule === 'manual' || goal.rule === 'amount') return none;
 
     var adds = measure(goal);
     if (goal.rule === 'activity' || adds) {
@@ -123,6 +123,13 @@ var Rules = (function () {
     var auto = automatic(goal, date, data);
     if (goal.rule === 'sum') return { met: null, count: auto.count, value: auto.value, changed: false };
     var answer = (data.checkins[date] || {})[goal.series];
+    if (goal.rule === 'amount') {
+      if (answer === undefined || answer === null) return { met: null, count: 0, value: null, changed: false };
+      // Only a goal for every day is reached or not on the day itself. Today isn't over yet.
+      var enough = goal.targetOp === 'max' ? answer <= goal.target : answer >= goal.target;
+      var known = goal.period === 'day' && (date < data.today || enough === (goal.targetOp !== 'max'));
+      return { met: known ? enough : null, count: answer, value: answer, changed: false };
+    }
     if (answer === undefined || answer === null) {
       return { met: auto.met, count: auto.count, value: auto.value, changed: false };
     }
@@ -136,14 +143,19 @@ var Rules = (function () {
 
   /** A goal can change from "times" to "km": those versions can never be added to each other. */
   function versionsOf(goal, goals) {
-    function kind(g) { return g.rule === 'sum' ? g.a || g.metric : ''; }
+    function kind(g) { return g.rule === 'sum' ? g.a || g.metric : g.rule === 'amount' ? 'amount ' + g.metric : ''; }
     return goals.filter(function (g) { return g.series === goal.series && kind(g) === kind(goal); });
   }
+
+  /** Goals that add up a number, instead of counting days. For 'amount' you fill in the number and `metric` is the unit. */
+  function isTotal(goal) { return goal.rule === 'sum' || goal.rule === 'amount'; }
 
   /** Something for now and then, such as 12 museums a year: you only say when you did it. */
   function isOccasional(goal) {
     return goal.rule === 'manual' && goal.targetOp !== 'max' && (goal.period === 'month' || goal.period === 'year');
   }
+
+  function rounded(n, goal) { var f = goal.rule === 'amount' ? 100 : 10; return Math.round(n * f) / f; }
 
   /** How much was done from one day to another, both included. */
   function total(goal, goals, from, to, data) {
@@ -152,7 +164,7 @@ var Rules = (function () {
       var v = versions.filter(function (g) { return isActive(g, d); })[0];
       if (v && !(v.targetOp === 'max' && isPaused(d, data))) count += dayResult(v, d, data).count;
     }
-    return Math.round(count * 10) / 10;
+    return rounded(count, goal);
   }
 
   /**
@@ -175,10 +187,10 @@ var Rules = (function () {
       var r = dayResult(v, d, data);
       count += r.count;
       if (r.count) done++;
-      if (!paused && !isOccasional(v) && (goal.rule === 'sum' ? r.value === null : r.met === null)) unknown++;
+      if (!paused && !isOccasional(v) && v.rule !== 'amount' && (goal.rule === 'sum' ? r.value === null : r.met === null)) unknown++;
     }
 
-    count = Math.round(count * 10) / 10;
+    count = rounded(count, goal);
 
     var target = last.target;
     var total = daysBetween(range.start, range.end) + 1;
@@ -250,7 +262,7 @@ var Rules = (function () {
   }
 
   return {
-    isOccasional: isOccasional, setFields: setFields, METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS, MEASURES: MEASURES, measure: measure,
+    isOccasional: isOccasional, isTotal: isTotal, setFields: setFields, METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS, MEASURES: MEASURES, measure: measure,
     addDays: addDays, daysBetween: daysBetween, weekday: weekday, periodRange: periodRange,
     inWindow: inWindow, sportMatches: sportMatches, activeGoals: activeGoals, isPaused: isPaused,
     dayResult: dayResult, progress: progress, total: total, dayShare: dayShare, yearSummary: yearSummary

@@ -193,3 +193,15 @@ test('the week around New Year is not counted in both years', () => {
   assert.equal(Rules.yearSummary(g, [g], 2027, d).count, 2);
   assert.equal(Rules.progress(g, [g], '2027-01-02', d).count, 6); // the week itself stays whole
 });
+
+test('number goals add up what you fill in', () => {
+  const books = goal({ rule: 'amount', metric: 'books', period: 'year', target: 50 });
+  const piano = goal({ rule: 'amount', metric: 'hours', period: 'week', target: 3 });
+  const water = goal({ rule: 'amount', metric: 'glasses', period: 'day', target: 8 });
+  const d = data({ checkins: { '2027-03-01': { s: 2 }, '2027-03-02': { s: 0.25 }, '2027-03-09': { s: 9 }, '2027-06-30': { s: 3 } } });
+  assert.equal(Rules.progress(books, [books], '2027-06-30', d).count, 14.25);
+  const week = Rules.progress(piano, [piano], '2027-03-03', d);
+  assert.deepEqual([week.count, week.status], [2.25, 'missed']); // nothing noted is zero, not unknown
+  assert.deepEqual(['2027-03-01', '2027-03-08', '2027-03-09', '2027-06-30'].map((x) => Rules.dayResult(water, x, d).met), [false, null, true, null]);
+  assert.equal(Rules.dayShare([books, piano], '2027-03-01', d), null);
+});

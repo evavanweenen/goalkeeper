@@ -132,3 +132,43 @@ test('a goal is only deleted after a second tap', async () => {
   await until("!document.getElementById('goal')");
   assert.equal((await goalNames()).length, before.length - 1);
 });
+
+test('50 books a year and 3 hours of piano a week, filled in by hand', async () => {
+  await open();
+  const card = (name) => `[...document.querySelectorAll('.goal')].find((e) => e.innerText.includes(${JSON.stringify(name)}))`;
+  const tap = (name, selector) => run(`${card(name)}.querySelector(${JSON.stringify(selector)}).click()`);
+  const says = (name) => run(card(name) + ".innerText.replace(/\\s+/g, ' ')");
+  await newGoal('Finish a novel');
+  await pick('note', 'number');
+  await fill('target', '50');
+  await fill('unit', 'books');
+  await fill('period', 'year');
+  const books = await save();
+  assert.deepEqual([books.rule, books.metric, books.target, books.period], ['amount', 'books', 50, 'year']);
+  assert.match(await says('Finish a novel'), /50 books a year/);
+  await newGoal('Piano');
+  await pick('note', 'number');
+  await fill('target', '3');
+  await fill('unit', 'Hrs');
+  assert.equal((await save()).metric, 'hours');
+
+  await click('#tabs [data-tab=day]');
+  await tap('Finish a novel', '[data-do=more]');
+  await tap('Finish a novel', '[data-do=more]');
+  assert.match(await says('Finish a novel'), /2 books today 2 books this year, aiming for 50 books/);
+  await tap('Piano', '[data-by="0.5"]');
+  await tap('Piano', '[data-do=amount]');
+  assert.equal(await run("document.querySelector('#amount [name=minutes]').value"), '30');
+  await run("document.querySelector('#amount [name=n]').value = 1");
+  await click('#amount .primary');
+  assert.match(await says('Piano'), /1 h 30 min today 1 h 30 min this week, aiming for \d/);
+  await wait(300);
+  assert.deepEqual((await sheet('Checkins')).slice(-2).map((c) => c.answer), [2, 1.5]);
+  await click('#tabs [data-tab=overview]');
+  assert.match(await says('Finish a novel'), /2 books Aiming for 50 books/);
+  // opening the goal again changes nothing
+  await click('#tabs [data-tab=goals]');
+  await editLast();
+  await click('main [data-do=back]');
+  assert.equal(await title(), '2027');
+});

@@ -305,3 +305,12 @@ test('a goal cannot ask for more days than there are', () => {
   assert.throws(() => api.saveGoal(goal({ target: 10 }), 'year', '2027-02-10'), /7 days/);
   assert.equal(api.saveGoal(goal({ target: 10, rule: 'activity', metric: 'any' }), 'year', '2027-02-10').length, 1);
 });
+
+test('answers can be a number', () => {
+  const { api } = app();
+  const [g] = api.saveGoal(goal({ name: 'Read', rule: 'amount', metric: 'books', target: 50, period: 'year' }), 'year', '2027-02-10');
+  api.saveAnswer('2027-02-10', g.series, g.name, 2.5);
+  assert.equal(api.getYear(2027).checkins['2027-02-10'][g.series], 2.5);
+  assert.throws(() => api.saveAnswer('2027-02-10', g.series, g.name, -1), /number/);
+  assert.throws(() => api.saveGoal(goal({ rule: 'amount', metric: '' }), 'year', '2027-02-10'), /what you count/);
+});

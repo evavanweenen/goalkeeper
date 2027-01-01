@@ -75,13 +75,15 @@ function getStatus() {
   };
 }
 
-/** answer: 1 yes, 0 no, null to clear it (automatic goals then use the measured value again). */
+/** answer: 1 yes, 0 no, or the number for an 'amount' goal. null clears it, and automatic goals then use the measured value again. */
 function saveAnswer(date, series, goalName, answer) {
   checkDate_(date);
   if (answer === null) {
     deleteRows_('Checkins', function (c) { return c.date === date && c.series === series; });
   } else {
-    upsert_('Checkins', [{ date: date, series: String(series), goal: String(goalName), answer: answer ? 1 : 0 }]);
+    answer = Number(answer);
+    if (!(answer >= 0 && answer < 1000000)) throw new Error('Please enter a number.');
+    upsert_('Checkins', [{ date: date, series: String(series), goal: String(goalName), answer: answer }]);
   }
   return true;
 }
@@ -245,9 +247,14 @@ function checkGoal_(g) {
   checkDate_(g.to);
   if (!String(g.name || '').trim()) throw new Error('Please give the goal a name.');
   if (g.from > g.to) throw new Error('The end date is before the start date.');
-  if (['manual', 'value', 'sum', 'time', 'activity'].indexOf(g.rule) < 0) throw new Error('Unknown kind of goal.');
+  if (['manual', 'amount', 'value', 'sum', 'time', 'activity'].indexOf(g.rule) < 0) throw new Error('Unknown kind of goal.');
   if (!/^[a-z-]*$/.test(g.icon || '')) throw new Error('Unknown icon.');
   if (['day', 'week', 'month', 'year'].indexOf(g.period) < 0) throw new Error('Unknown period.');
+  if (g.rule === 'amount') {
+    if (!g.metric || String(g.metric).length > 30) throw new Error('Please say what you count, such as books or hours.');
+    if (!(Number(g.target) > 0 || (g.targetOp === 'max' && Number(g.target) === 0))) throw new Error('Please enter how much.');
+    return;
+  }
   if (!(Number(g.target) >= (g.targetOp === 'max' ? 0 : 1))) throw new Error('Please enter how often.');
   var days = { day: 1, week: 7, month: 31, year: 366 }[g.period]; // only sports can happen more than once a day
   if (g.rule !== 'sum' && g.rule !== 'activity' && g.targetOp !== 'max' && Number(g.target) > days) {
