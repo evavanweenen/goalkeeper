@@ -1,0 +1,35 @@
+# Instructions for coding agents
+
+Goalkeeper is a phone page for yearly goals. It runs on Google Apps Script with a Google Sheet as storage, and imports data from Oura and Garmin. Read `README.md` first for the setup, the file overview and how to run the tests.
+
+## Working here
+
+- Make one commit per individual change, as soon as it is finished and tested.
+- This repository is public. Never commit keys, script or deployment ids, email addresses, local paths or real health data. `.clasp.json`, `.deployment-id` and `.tools/` are ignored by git for that reason.
+- `./deploy.sh` replaces the live app at the same address, and someone uses that app every day. Run the tests first. A commit or push does not update the app.
+- If `node` is not installed, look for `.tools/node/bin/node`. `deploy.sh` finds the tools in `.tools/` by itself.
+- In Markdown files, keep every paragraph and list item on one line.
+- Keep it plain: no build step, no framework and no new dependencies without a good reason.
+
+## Checking a change
+
+- `Rules.html` decides when a goal is met and has no Google or page code, so test it in `test/rules.test.js`. Server code is tested with the stand-in Google services in `test/fake-google.js`.
+- For changes to the page, run `node test/make-preview.js` and try `test/preview.html` in a browser at phone width, in light and dark. Add `#empty` to the address for a first visit without goals. The preview always shows 10 June 2027.
+- A new server function that the page calls must be added to the list of functions in `test/make-preview.js`.
+
+## Things that are easy to break
+
+- Existing Sheets must keep working. Columns are found by their name, and missing columns are added automatically. Add columns, but don't rename or remove them.
+- Goal rows are versions: an edit "from today" ends the old row and adds a new one with the same `series`.
+- A goal with rule `sum` adds up a daily value. If its column `a` holds `km`, `hours`, `elevation_m` or `calories`, it adds up a sport instead. For rule `activity`, `a` and `b` are an optional time of day.
+- A night belongs to the day you wake up on.
+- Oura refresh tokens work only once, so refreshing needs the lock that is already there.
+- Inside a form, every button that should not save needs `type="button"`. Never name a form field `id`, because that hides the `id` of the form.
+- `render()` must not redraw the goal form while someone is filling it in.
+- `Icons.html` holds only the icons in use. Take new ones from Phosphor, duotone style, and add them to `ICONS` in `App.html` if people can choose them.
+
+## Look and tone
+
+- The app is kind. Show what someone did, not what they missed: no red crosses, no streaks, no guilt. Don't advertise this in the app, just do it.
+- Use short, plain words that make sense without knowing how the app works inside.
+- Blue with a little soft yellow, a coloured icon for every goal, the font Instrument Sans, and both a light and a dark version.
