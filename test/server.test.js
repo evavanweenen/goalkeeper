@@ -271,3 +271,20 @@ test('a goal keeps its icon', () => {
   assert.equal(api.saveGoal(goal({ icon: 'coffee' }), 'year', '2027-02-10')[0].icon, 'coffee');
   assert.throws(() => api.saveGoal(goal({ icon: '"><script>' }), 'year', '2027-02-10'), /icon/);
 });
+
+test('an activity deleted at Garmin is removed, but never many at once', () => {
+  const { api, state } = app();
+  Object.assign(state.props, { GARMIN_KEY: 'k', GROUPS: '["workouts"]' });
+  const ride = (n) => ({ activityId: 1000000 + n, startTimeLocal: '2027-02-08 10:00:00', activityType: { typeKey: 'cycling' }, distance: 1000, duration: 600 });
+  let list = [1, 2, 3, 4, 5, 6].map(ride);
+  state.respond = (url) => (/token/.test(url) ? [200, 'jwt'] : [200, list]);
+  const stored = () => { api.importRecent_(); return api.readTable_('Garmin_Activities').length; };
+  assert.equal(stored(), 6);
+  list = list.slice(1);
+  assert.equal(stored(), 5);
+  list = [];
+  assert.equal(stored(), 5);
+  list = [ride(2)];
+  assert.equal(stored(), 5);
+  assert.ok(api.readTable_('Log').some((l) => l.status === 'skipped'));
+});

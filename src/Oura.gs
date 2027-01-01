@@ -85,7 +85,7 @@ function ouraParts_(from, to) {
         walking_km: round_(x.equivalent_walking_distance, 1000, 2)
       };
     }) },
-    { group: 'workouts', name: 'workouts', covers: 'OURA', run: function () {
+    { group: 'workouts', name: 'workouts', covers: 'OURA', list: 'Oura_Workouts', run: function () {
       return { Oura_Workouts: ouraGet_('workout', from, to).map(ouraWorkoutRow_) };
     } },
     { group: 'workouts', name: 'sessions', run: function () {

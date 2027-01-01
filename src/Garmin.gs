@@ -39,7 +39,7 @@ function garminParts_(from, to) {
     return rows;
   }
   return [
-    { group: 'workouts', name: 'activities', covers: 'GARMIN', run: function () {
+    { group: 'workouts', name: 'activities', covers: 'GARMIN', list: 'Garmin_Activities', run: function () {
       var activities = [], size = 50, page;
       do {
         page = garminList_(garminGet_('/activitylist-service/activities/search/activities', {

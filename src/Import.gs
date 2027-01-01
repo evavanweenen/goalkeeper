@@ -59,13 +59,14 @@ function importRange_(from, to) {
  * some pieces is normal, for example for a permission you didn't give, so that isn't a problem.
  */
 function runParts_(parts, from, to) {
-  var groups = enabledGroups_(), rows = {}, covered = [], problems = [], denied = [], refusal = null;
+  var groups = enabledGroups_(), rows = {}, covered = [], lists = [], problems = [], denied = [], refusal = null;
   parts = parts.filter(function (p) { return groups.indexOf(p.group) >= 0; });
   parts.forEach(function (part) {
     try {
       var found = part.run();
       Object.keys(found).forEach(function (t) { rows[t] = (rows[t] || []).concat(found[t]); });
       if (part.covers) covered.push(part.covers);
+      if (part.list) lists.push({ table: part.list, found: found[part.list] });
     } catch (e) {
       if ([401, 403, 404].indexOf(e.code) >= 0) {
         denied.push(part.name);
@@ -83,8 +84,24 @@ function runParts_(parts, from, to) {
     upsert_(t, merged);
     count += merged.length;
   });
+  lists.forEach(function (l) { removeGone_(l.table, l.found, from, to); });
   covered.forEach(function (name) { extendCoverage_(name, from, to); });
   return { count: count, problems: problems, denied: denied };
+}
+
+/**
+ * Removes activities that you deleted at Oura or Garmin. Careful on purpose: an empty or short answer
+ * may also be a fault on their side, so at most 3 at a time, and rows you added by hand stay.
+ */
+function removeGone_(table, found, from, to) {
+  if (!found.length) return;
+  var ids = found.map(function (a) { return String(a.id); });
+  var gone = readTable_(table).filter(function (a) {
+    return a.date > from && a.date <= to && ids.indexOf(a.id) < 0 && /^(\d{6,}|[\da-f-]{30,})$/i.test(a.id);
+  }).map(function (a) { return a.id; });
+  if (!gone.length) return;
+  if (gone.length > 3) return log_(table, 'skipped', gone.length + ' activities are no longer at the source; nothing was removed.');
+  deleteRows_(table, function (a) { return gone.indexOf(a.id) >= 0; });
 }
 
 /** Joins rows with the same key, such as the sleep and activity values of one day. */
