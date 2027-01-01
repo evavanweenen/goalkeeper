@@ -372,16 +372,16 @@
 
   function goalCard(g, date, data) {
     var r = Rules.dayResult(g, date, data), key = date + '|' + g.series, most = g.targetOp === 'max';
-    var asking = state.edit === key || (g.rule === 'manual' && r.met === null), id = ' data-id="' + esc(g.id) + '"';
+    var once = Rules.isOccasional(g), asking = state.edit === key || (g.rule === 'manual' && (once ? !r.met : r.met === null)), id = ' data-id="' + esc(g.id) + '"';
     var p = g.period === 'day' ? null : Rules.progress(g, goals, date, data), text = measured(g, r, date);
     var html = '<div class="goal">' + goalTile(g) + '<div class="t"><strong>' + esc(g.name) + '</strong>' +
       (text ? '<small>' + text + '</small>' : '') + (p ? meter(p, g) + '<small>' + progressText(p, g) + '</small>' : '') +
       (r.changed && !asking ? '<small>Changed by you</small>' : '');
     if (asking) {
-      html += '<div class="ask" role="group" aria-label="' + esc(g.name) + '">' + [0, 1].map(function (v) {
+      html += '<div class="ask" role="group" aria-label="' + esc(g.name) + '">' + (once ? [1] : [0, 1]).map(function (v) {
         var on = r.met === !!v;
         return '<button class="pill' + (v && !most ? ' go' : '') + (on ? ' on' : '') + '" data-do="answer" data-value="' + v + '"' + id + ' aria-pressed="' + on + '">' +
-          (on ? icon('check') : '') + (v ? 'Yes' : most ? 'No' : 'Not today') + '</button>';
+          (on ? icon('check') : '') + (once ? date === today ? 'Done today' : 'Done this day' : v ? 'Yes' : most ? 'No' : 'Not today') + '</button>';
       }).join('') + (r.changed ? '<button class="pill" data-do="clear"' + id + '>Use measured value</button>' : '') + '</div>';
     }
     html += '</div>';
@@ -684,7 +684,7 @@
   /** The part of the form that depends on how you track it. */
   function goalDetails() {
     var g = draft, html = '';
-    if (g.rule === 'manual') html += '<p class="soft">You answer yes or no every day.</p>';
+    if (g.rule === 'manual') html += '<p class="soft" id="manual-help">' + manualHelp(g) + '</p>';
     else if (!status.garmin && !status.oura) html += '<p class="soft">Connect Oura or Garmin in the settings first, so this can be filled in for you.</p>';
     if (g.rule !== 'manual') html += two('data', 'Which data?', { health: 'Health metrics', sport: 'Activities' }, isSport(g) ? 'sport' : 'health') +
       '<p class="soft">' + (isSport(g) ? 'Sports you record, such as a run, a ride or a walk.' : 'Measured all day and night, such as sleep, steps and heart rate.') + '</p>' +
@@ -730,6 +730,7 @@
       '<label>Time of day<select name="clock">' + options({ any: 'Any time', window: 'Only between' }, g.a ? 'window' : 'any') + '</select></label></div>' +
       (g.a ? windowFields(g, 'Started between', 'and') : '');
   }
+  function manualHelp(g) { return Rules.isOccasional(g) ? 'You only tap when you did it.' : 'You answer yes or no every day.'; }
   function everyDay(g) { return g.rule !== 'sum' && g.period === 'day' && g.target === 1 && g.targetOp !== 'max'; }
   /** Only sports can happen more than once a day. */
   function mostTimes(g) { return g.rule === 'activity' ? 999 : { week: 7, month: 31, year: 366 }[g.period] || 7; }
@@ -938,6 +939,7 @@
     $('often').hidden = everyDay(draft);
     if (draft.rule !== 'sum') $('goal').elements.target.max = mostTimes(draft);
     $('often-help').textContent = oftenHelp(draft);
+    if ($('manual-help')) $('manual-help').textContent = manualHelp(draft);
     keep();
   });
   document.addEventListener('submit', function (e) {

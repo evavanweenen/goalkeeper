@@ -140,6 +140,11 @@ var Rules = (function () {
     return goals.filter(function (g) { return g.series === goal.series && kind(g) === kind(goal); });
   }
 
+  /** Something for now and then, such as 12 museums a year: you only say when you did it. */
+  function isOccasional(goal) {
+    return goal.rule === 'manual' && goal.targetOp !== 'max' && (goal.period === 'month' || goal.period === 'year');
+  }
+
   /** How much was done from one day to another, both included. */
   function total(goal, goals, from, to, data) {
     var versions = versionsOf(goal, goals), count = 0;
@@ -170,7 +175,7 @@ var Rules = (function () {
       var r = dayResult(v, d, data);
       count += r.count;
       if (r.count) done++;
-      if (!paused && (goal.rule === 'sum' ? r.value === null : r.met === null)) unknown++;
+      if (!paused && !isOccasional(v) && (goal.rule === 'sum' ? r.value === null : r.met === null)) unknown++;
     }
 
     count = Math.round(count * 10) / 10;
@@ -245,7 +250,7 @@ var Rules = (function () {
   }
 
   return {
-    setFields: setFields, METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS, MEASURES: MEASURES, measure: measure,
+    isOccasional: isOccasional, setFields: setFields, METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS, MEASURES: MEASURES, measure: measure,
     addDays: addDays, daysBetween: daysBetween, weekday: weekday, periodRange: periodRange,
     inWindow: inWindow, sportMatches: sportMatches, activeGoals: activeGoals, isPaused: isPaused,
     dayResult: dayResult, progress: progress, total: total, dayShare: dayShare, yearSummary: yearSummary

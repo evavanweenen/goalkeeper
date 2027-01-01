@@ -283,6 +283,24 @@ test('the goal form fits every kind of goal', async () => {
   assert.deepEqual(kind(await save()), ['manual', '', '', '', 1, 'day']);
 });
 
+test('a goal for now and then has no daily question', async () => {
+  await open();
+  await newGoal('Visit a museum');
+  await pick('often', 'times');
+  await fill('period', 'year');
+  await fill('target', '12');
+  const { series } = await save();
+  await click('#tabs [data-tab=day]');
+  const card = `[...document.querySelectorAll('.goal')].find((e) => /museum/.test(e.innerText))`;
+  assert.match(await run(card + '.innerText'), /Not yet this year, aiming for 12\s+Done today$/);
+  await run(card + ".querySelector('.pill').click()");
+  assert.match(await run(card + '.innerText'), /Once this year/);
+  await run(card + ".querySelector('.state.y').click()");
+  await run(card + ".querySelector('.pill').click()"); // tapping again takes it back
+  await wait(200);
+  assert.equal((await sheet('Checkins')).filter((c) => c.series === series).length, 0);
+});
+
 test('the icon follows the name until you choose one', async () => {
   await open();
   await newGoal('Read a book');
