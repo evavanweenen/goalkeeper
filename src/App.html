@@ -36,7 +36,7 @@
       render();
     }).catch(function (e) {
       delete loading[year];
-      if (!years[year]) $('main').innerHTML = '<div class="empty"><p>Could not load your data.</p><p class="soft">' +
+      if (!years[year] && !$('goal')) $('main').innerHTML = shown = '<div class="empty"><p>Could not load your data.</p><p class="soft">' +
         esc(e.message) + '</p><button class="plain" data-do="reload">Try again</button></div>';
       else toast('Could not refresh: ' + e.message);
     });
@@ -240,21 +240,54 @@
   }
 
   // ---------- screens ----------
+  var shown = ''; // what render() last put on the page
+  function show(html) {
+    if (html === shown) return; // leave the page alone, you may be tapping on it
+    $('main').innerHTML = shown = html;
+  }
   function render() {
+    var tab = state.tab;
+    if (tab === 'goal' && $('goal')) return; // never redraw the form while you are filling it in
+    $('tabs').hidden = tab === 'goal' || tab === 'new';
     [].forEach.call(document.querySelectorAll('#tabs button'), function (b) {
-      if (b.dataset.tab === state.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    var needed = state.tab === 'day' ? +state.date.slice(0, 4) : state.tab === 'overview' ? state.year : +today.slice(0, 4);
+    var needed = tab === 'day' ? +state.date.slice(0, 4) : tab === 'overview' ? state.year : +today.slice(0, 4);
     if (!years[needed]) {
-      $('main').innerHTML = '<p class="empty">Loading ' + needed + '…</p>';
+      show('<p class="empty">Loading ' + needed + '…</p>');
       load(needed);
       return;
     }
-    $('main').innerHTML = { day: dayScreen, overview: overviewScreen, goals: goalsScreen, settings: settingsScreen }[state.tab]();
+    show({ day: dayScreen, overview: overviewScreen, goals: goalsScreen, settings: settingsScreen, 'new': newScreen, goal: goalScreen }[tab]());
+  }
+  function goTo(tab) {
+    state.tab = tab;
+    render();
+    scrollTo(0, 0);
+    if (tab === 'settings' || tab === 'new' || tab === 'goal') watchBack();
+  }
+
+  // The phone's back button goes back one screen instead of leaving the app.
+  var pages = window.google.script.history, backWatched = false;
+  function watchBack() {
+    if (!pages || backWatched) return;
+    backWatched = true;
+    pages.push({ inside: true });
+  }
+  if (pages) pages.setChangeHandler(function (e) {
+    backWatched = !!(e.state && e.state.inside);
+    if (backWatched) return; // went forward
+    if ($('dialog').open) close(); else goBack();
+    if (state.tab === 'settings' || state.tab === 'new' || state.tab === 'goal') watchBack();
+  });
+  function goBack() {
+    if (state.tab === 'goal') leaveGoal();
+    else if (state.tab === 'new') goTo('goals');
+    else if (state.tab === 'settings') goTo(state.before || 'day');
   }
 
   function iconButton(action, name, label, extra) {
-    return '<button class="ib" data-do="' + action + '"' + (extra || '') + ' aria-label="' + label + '">' + icon(name) + '</button>';
+    return '<button type="button" class="ib" data-do="' + action + '"' + (extra || '') + ' aria-label="' + label + '">' + icon(name) + '</button>';
   }
   var GEAR = iconButton('tab', 'gear-six', 'Settings', ' data-tab="settings"');
   function head(left, title, right) { return '<header>' + (left || '<span class="ib blank"></span>') + title + (right || '<span class="ib blank"></span>') + '</header>'; }
@@ -501,13 +534,13 @@
       { wish: 'Drink less', icon: 'wine', goal: { name: 'Drink alcohol', target: 2, targetOp: 'max', period: 'week' } }
     ];
   }
-  function newGoal() {
-    open('<header><span class="ib blank"></span><h1>New goal</h1>' + iconButton('close', 'x', 'Close') + '</header><h2 class="q">What would you like to do?</h2>' +
-      '<p class="soft">The more concrete, the easier it is to see. You can always change it later.</p><div class="list framed">' +
+  function newScreen() {
+    return head(iconButton('back', 'caret-left', 'Back'), '<h1>New goal</h1>') + '<h2 class="q">What would you like to do?</h2>' +
+      '<p class="soft">The more concrete, the easier it is to see. You can always change it later.</p><div class="list ideas">' +
       ideas().map(function (x, i) {
         return '<button class="goal" data-do="idea" data-index="' + i + '">' + tile(x.icon, theme(x.icon)) + '<span class="t"><s>' + x.wish + '</s><strong>' +
           x.goal.name + ', ' + describe(Object.assign({ targetOp: 'min' }, x.goal, { rule: 'manual' })).toLowerCase() + '</strong></span>' + icon('plus') + '</button>';
-      }).join('') + '</div><button class="primary wide" data-do="own">' + icon('pencil-simple-line') + 'Write my own</button>');
+      }).join('') + '</div><button class="primary wide" data-do="own">' + icon('pencil-simple-line') + 'Write my own</button>';
   }
 
   function currentBreak() {
@@ -559,27 +592,77 @@
     return html || '<option value="">Connect Oura or Garmin first</option>';
   }
 
-  var draft = null;
-  function editGoal(g, start) {
-    var isNew = !g;
-    var year = state.goalYear, thisYear = +today.slice(0, 4);
-    draft = isNew ? { name: '', rule: 'manual', metric: '', op: 'min', a: '', b: '', minMinutes: null, target: 1, targetOp: 'min',
-      period: 'day', icon: '', from: year === thisYear ? today : year + '-01-01', to: year + '-12-31' } : Object.assign({}, g);
-    Object.assign(draft, start);
-    drawGoal();
+  // ---------- the goal form ----------
+  var draft = null;    // the goal as it is in the form now
+  var original = '';   // the same when you opened it, to see if something changed
+
+  function editGoal(g, idea) {
+    var year = state.goalYear;
+    draft = g ? Object.assign({}, g) : { name: '', rule: 'manual', metric: '', op: 'min', a: '', b: '', minMinutes: null, target: 1, targetOp: 'min',
+      period: 'day', icon: '', from: year === +today.slice(0, 4) ? today : year + '-01-01', to: year + '-12-31' };
+    Object.assign(draft, idea);
+    goTo('goal');
+    readGoal();
+    original = idea ? '' : JSON.stringify(draft); // an idea you picked is worth a question before it's gone
   }
 
-  function drawGoal() {
-    var g = draft, isNew = !g.id, sports = Object.assign({}, Rules.SPORTS);
+  // What you typed is also kept on this phone, in case the app closes before you save.
+  function keep() {
+    try { localStorage.setItem('goal', JSON.stringify({ draft: draft, original: original, year: state.goalYear })); } catch (e) { /* not available */ }
+  }
+  function forget() {
+    try { localStorage.removeItem('goal'); } catch (e) { /* not available */ }
+  }
+  function restoreGoal() {
+    var kept = null;
+    try { kept = JSON.parse(localStorage.getItem('goal')); } catch (e) { /* not available */ }
+    if (!kept || !kept.draft) return false;
+    if (kept.draft.id && !find(kept.draft.id)) { forget(); return false; }
+    draft = kept.draft;
+    original = kept.original;
+    state.goalYear = kept.year;
+    goTo('goal');
+    toast('You hadn’t saved this goal yet.');
+    return true;
+  }
+
+  function leaveGoal() {
+    readGoal();
+    if (JSON.stringify(draft) === original) return dropGoal();
+    open('<h1>Save your goal?</h1><p class="soft">You haven’t saved your changes yet.</p><button class="primary wide" data-do="save-goal">Save</button>' +
+      '<div class="actions"><button class="plain" data-do="drop-goal">Don’t save</button><button class="plain" data-do="close">Keep editing</button></div>');
+  }
+  function dropGoal() {
+    forget();
+    if ($('dialog').open) close();
+    goTo('goals');
+  }
+
+  function goalScreen() {
+    var g = draft, isNew = !g.id, running = !isNew && g.from < today && today <= g.to;
+    var html = '<form id="goal">' + head(iconButton('back', 'caret-left', 'Back'), '<h1>' + (isNew ? 'New goal' : 'Edit goal') + '</h1>') + '<div class="list sheet">' +
+      '<label for="name">What do you want to do?</label><div class="named"><button type="button" id="goal-icon" data-do="icons" aria-label="Choose an icon">' + goalTile(g) + '</button>' +
+      '<input id="name" name="name" required maxlength="80" autocomplete="off" value="' + esc(g.name) + '" placeholder="Have breakfast"></div><div id="icons" class="icons" hidden></div>' +
+      '<label>How will you see it?<select name="rule">' + options({ manual: 'I answer it every day', value: 'A measured value per day', sum: 'A total, added up',
+        time: 'A time of day', activity: 'A sport' }, g.rule) + '</select></label><div id="details">' + goalDetails() + '</div>' +
+      '<div class="pair"><label>Starts<input name="from" type="date" required value="' + esc(g.from) + '"></label>' +
+      '<label>Ends<input name="to" type="date" required value="' + esc(g.to) + '"></label></div>';
+    if (running) html += '<label>Your changes apply</label>' +
+      '<label class="choice"><input type="radio" name="when" value="today" checked>from today; earlier days stay the same</label>' +
+      '<label class="choice"><input type="radio" name="when" value="year">to all days, also earlier ones</label>';
+    html += '</div><button class="primary wide">Save</button>';
+    if (!isNew) html += '<div class="actions">' + (running ? '<button type="button" class="pill" data-do="stop">Stop goal</button>' : '') +
+      '<button type="button" class="pill danger" data-do="delete">Delete goal</button></div>';
+    return html + '</form>';
+  }
+
+  /** The part of the form that depends on how you will see it. */
+  function goalDetails() {
+    var g = draft, sports = Object.assign({}, Rules.SPORTS), html = '';
     everyYear(function (d) { Object.keys(d.activities).forEach(function (k) {
       d.activities[k].forEach(function (a) { if (!sports[a.type]) sports[a.type] = 'Only ' + a.type.replace(/_/g, ' '); });
     }); });
     if (g.rule === 'activity' && g.metric && !sports[g.metric]) sports[g.metric] = 'Only ' + g.metric.replace(/_/g, ' ');
-    var html = '<form id="goal"><header><span class="ib blank"></span><h1>' + (isNew ? 'New goal' : 'Edit goal') + '</h1>' + iconButton('close', 'x', 'Close') + '</header>' +
-      '<label for="name">What do you want to do?</label><div class="named"><button type="button" id="goal-icon" data-do="icons" aria-label="Choose an icon">' + goalTile(g) + '</button>' +
-      '<input id="name" name="name" required maxlength="80" value="' + esc(g.name) + '" placeholder="Have breakfast"></div><div id="icons" class="icons" hidden></div>' +
-      '<label>How will you see it?<select name="rule">' + options({ manual: 'I answer it every day', value: 'A measured value per day', sum: 'A total, added up',
-        time: 'A time of day', activity: 'A sport' }, g.rule) + '</select></label>';
     if (g.rule === 'value') html += '<label>Value<select name="metric">' + metricOptions(Rules.METRICS, g.metric) + '</select></label>' +
       '<div class="pair"><label>Limit<select name="op">' + options({ min: 'At least', max: 'At most' }, g.op) + '</select></label>' +
       '<label><input name="a" type="number" step="any" required aria-label="Limit value" value="' + esc(g.a) + '" placeholder="85"></label></div>' +
@@ -591,20 +674,23 @@
     if (g.rule === 'activity') html += '<div class="pair"><label>Sport<select name="metric">' + options(sports, g.metric || 'any') + '</select></label>' +
       '<label>Minimum minutes<input name="minMinutes" type="number" min="0" value="' + esc(g.minMinutes) + '" placeholder="0"></label></div>';
     if (g.rule === 'sum') html += '<label>Value<select name="metric">' + metricOptions(Rules.METRICS, g.metric, 'sum') + '</select></label>';
-    html += '<label>' + (g.rule === 'sum' ? 'How much in total?' : 'How often?') + '</label><div style="display:grid;grid-template-columns:1.2fr .8fr 1.2fr;gap:8px">' +
+
+    var sum = g.rule === 'sum', daily = everyDay(g), periods = { week: 'week', month: 'month', year: 'year' };
+    if (g.period === 'day' && !daily && !sum) periods = Object.assign({ day: 'day' }, periods); // from before "Every day" was a choice of its own
+    html += '<label>' + (sum ? 'How much in total?' : 'How often?') + '</label>';
+    if (!sum) html += '<div class="two"><label><input type="radio" name="often" value="day"' + (daily ? ' checked' : '') + '><span>Every day</span></label>' +
+      '<label><input type="radio" name="often" value="times"' + (daily ? '' : ' checked') + '><span>A number of times</span></label></div>';
+    return html + '<div class="often" id="often"' + (daily ? ' hidden' : '') + '>' +
       '<select name="targetOp" aria-label="At least or at most">' + options({ min: 'At least', max: 'At most' }, g.targetOp) + '</select>' +
-      '<input name="target" type="number" min="0" step="' + (g.rule === 'sum' ? 'any' : '1') + '" required aria-label="' + (g.rule === 'sum' ? 'Total' : 'Number of times') + '" value="' + esc(g.target) + '">' +
-      '<select name="period" aria-label="Period">' + options(g.rule === 'sum' ? { week: 'a week', month: 'a month', year: 'a year' } :
-        { day: '× a day', week: '× a week', month: '× a month', year: '× a year' }, g.period) + '</select></div>' +
-      '<div class="pair"><label>Starts<input name="from" type="date" required value="' + esc(g.from) + '"></label>' +
-      '<label>Ends<input name="to" type="date" required value="' + esc(g.to) + '"></label></div>';
-    if (!isNew && g.from < today && today <= g.to) html += '<label>Your changes apply</label>' +
-      '<label class="choice"><input type="radio" name="when" value="today" checked>from today; earlier days stay the same</label>' +
-      '<label class="choice"><input type="radio" name="when" value="year">to all days, also earlier ones</label>';
-    html += '<div class="actions"><button type="button" class="plain" data-do="close">Cancel</button><button class="primary">Save</button></div>';
-    if (!isNew) html += '<div class="actions">' + (g.from < today && today <= g.to ? '<button type="button" class="plain" data-do="stop">Stop goal</button>' : '') +
-      '<button type="button" class="plain danger" data-do="delete">Delete goal</button></div>';
-    open(html + '</form>');
+      '<input name="target" type="number" inputmode="' + (sum ? 'decimal' : 'numeric') + '" min="0" step="' + (sum ? 'any' : '1') + '" required aria-label="' + (sum ? 'Total' : 'Number of times') + '" value="' + esc(daily ? 5 : g.target) + '">' +
+      '<span>' + (sum ? 'in a' : 'times a') + '</span><select name="period" aria-label="Period">' + options(periods, daily ? 'week' : g.period) + '</select></div>' +
+      '<p class="soft" id="often-help">' + oftenHelp(g) + '</p>';
+  }
+  function everyDay(g) { return g.rule !== 'sum' && g.period === 'day' && g.target === 1 && g.targetOp !== 'max'; }
+  function oftenHelp(g) {
+    if (everyDay(g)) return 'Every day counts on its own.';
+    return { day: 'Every day counts on its own.', week: 'On any days you like. Every Monday you start fresh.', month: 'On any days you like. Every month you start fresh.',
+      year: 'On any days you like, with one total for the whole year.' }[g.period];
   }
 
   /** Keeps the suggested icon up to date while you type. */
@@ -623,6 +709,7 @@
     ['name', 'rule', 'metric', 'op', 'a', 'b', 'minMinutes', 'target', 'targetOp', 'period', 'from', 'to'].forEach(function (k) {
       if (f.elements[k]) draft[k] = f.elements[k].value;
     });
+    if (f.elements.often && f.elements.often.value === 'day') Object.assign(draft, { target: 1, targetOp: 'min', period: 'day' });
     draft.target = Number(draft.target);
     draft.minMinutes = draft.minMinutes ? Number(draft.minMinutes) : null;
   }
@@ -672,8 +759,8 @@
   function goalsChanged(list) {
     goals = list;
     goalsTime = Date.now();
-    close();
-    render();
+    if ($('dialog').open) close();
+    if (state.tab === 'goal') dropGoal(); else render();
   }
 
   function breaksChanged(list) {
@@ -696,17 +783,17 @@
   var actions = {
     tab: function (b) {
       if (b.dataset.tab === 'settings' && state.tab !== 'settings') state.before = state.tab;
-      state.tab = b.dataset.tab;
-      render();
-      scrollTo(0, 0);
+      goTo(b.dataset.tab);
     },
-    back: function () { state.tab = state.before || 'day'; render(); },
+    back: goBack,
+    'drop-goal': dropGoal,
+    'save-goal': function () { close(); $('goal').requestSubmit(); },
     change: function (b) { state.edit = b.dataset.key; render(); },
     welcome: welcome,
     idea: function (b) { editGoal(null, ideas()[+b.dataset.index].goal); },
     own: function () { editGoal(null); },
     icons: showIcons,
-    icon: function (b) { draft.icon = b.dataset.name; $('icons').hidden = true; showIcon(); },
+    icon: function (b) { draft.icon = b.dataset.name; $('icons').hidden = true; showIcon(); keep(); },
     'break': takeBreak,
     'end-break': function (b) { busy(b, call('endBreak', currentBreak().id, today), breaksChanged); },
     'delete-break': function (b) { busy(b, call('deleteBreak', b.dataset.id), breaksChanged); },
@@ -726,7 +813,7 @@
       answer(g, state.date, now === value ? null : value); // tapping again clears it
     },
     clear: function (b) { answer(find(b.dataset.id), state.date, null); },
-    add: newGoal,
+    add: function () { if ($('dialog').open) close(); goTo('new'); },
     edit: function (b) { editGoal(find(b.dataset.id)); },
     copy: function (b) { busy(b, call('copyGoals', state.goalYear), goalsChanged); },
     stop: function (b) {
@@ -759,17 +846,24 @@
     if (b && !b.disabled) actions[b.dataset.do || 'tab'](b);
   });
   document.addEventListener('input', function (e) {
-    if (e.target.name !== 'name') return;
-    draft.name = e.target.value;
-    showIcon();
+    if (!e.target.closest('#goal')) return;
+    readGoal();
+    if (e.target.name === 'name' || e.target.name === 'metric') showIcon();
+    keep();
   });
   document.addEventListener('change', function (e) {
-    if (e.target.name === 'metric' && $('goal')) { readGoal(); showIcon(); }
-    if (e.target.name !== 'rule') return;
+    if (!e.target.closest('#goal')) return;
     readGoal();
-    draft.metric = draft.a = draft.b = '';
-    if (draft.rule === 'sum' && draft.period === 'day') draft.period = 'week';
-    drawGoal();
+    if (e.target.name === 'rule') {
+      draft.metric = draft.a = draft.b = '';
+      if (draft.rule === 'sum' && draft.period === 'day') draft.period = 'week';
+      $('details').innerHTML = goalDetails();
+      readGoal();
+      showIcon();
+    }
+    $('often').hidden = everyDay(draft);
+    $('often-help').textContent = oftenHelp(draft);
+    keep();
   });
   document.addEventListener('submit', function (e) {
     e.preventDefault();
@@ -858,6 +952,17 @@
   }
   document.addEventListener('touchend', endTouch);
   document.addEventListener('touchcancel', endTouch);
+  // Keep drags inside an open pop-up. Otherwise the page behind it moves too, and at the top
+  // the phone sees "pull down to refresh", which reloads the app and loses what you typed.
+  var dragY = 0;
+  document.addEventListener('touchstart', function (e) { dragY = e.touches[0].clientY; }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    var d = $('dialog');
+    if (!d.open || e.touches.length > 1 || !e.cancelable) return;
+    var y = e.touches[0].clientY, down = y > dragY;
+    dragY = y;
+    if (down ? d.scrollTop <= 0 : d.scrollTop + d.clientHeight >= d.scrollHeight - 1) e.preventDefault();
+  }, { passive: false });
   document.addEventListener('keydown', function (e) {
     if (state.tab !== 'day' || $('dialog').open) return;
     if (e.key === 'ArrowLeft') slide(-1);
@@ -865,11 +970,16 @@
   });
 
   // ---------- start ----------
+  var started = false;
   var welcomed = false; // once per visit, as long as there are no goals
   function start() {
     load(+today.slice(0, 4), true).then(function () {
       if (!years[+today.slice(0, 4)]) return;
-      if (!goals.length && !welcomed) {
+      if (!started) {
+        started = true;
+        if (restoreGoal()) welcomed = true;
+      }
+      if (!goals.length && !welcomed && state.tab === 'day') {
         welcomed = true;
         welcome();
       }

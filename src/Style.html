@@ -134,13 +134,13 @@
   #tabs button { flex: 1; max-width: 170px; display: grid; justify-items: center; gap: 1px; padding: 6px; border-radius: 16px; font-size: 13px; font-weight: 500; color: var(--soft); }
   #tabs [aria-current] { background: var(--pale); color: var(--main); font-weight: 600; }
 
-  dialog { border: 0; margin: auto auto 0; width: min(560px, 100vw); max-width: none; max-height: 94vh; overflow: auto; background: var(--card); color: var(--ink);
+  dialog { border: 0; margin: auto auto 0; width: min(560px, 100vw); max-width: none; max-height: 94vh; overflow: auto; overscroll-behavior: contain; background: var(--card); color: var(--ink);
     border-radius: 28px 28px 0 0; padding: 12px 18px calc(22px + env(safe-area-inset-bottom)); }
   dialog::backdrop { background: rgb(10 20 42 / .5); }
   @media (min-width: 620px) { dialog { margin: auto; border-radius: 28px; } }
   dialog .ib { background: var(--bg); }
   .q { font-size: 27px; letter-spacing: -.02em; margin: 12px 0 6px; }
-  .framed { border: 1px solid var(--line); margin-top: 14px; }
+  .ideas { margin-top: 14px; }
   s { color: var(--soft); font-size: 14.5px; }
   dialog.hero { background: var(--hero); color: #fff; min-height: 100dvh; max-height: 100dvh; border-radius: 0; margin: 0 auto; padding: 84px 28px 28px; overflow: hidden auto; }
   .hero > :not(.sun) { position: relative; }
@@ -162,6 +162,19 @@
   form label { display: block; margin-top: 16px; font-size: 15px; font-weight: 600; }
   form input:not([type=radio], [type=checkbox]), form select { display: block; width: 100%; min-height: 50px; margin-top: 5px; padding: 0 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); font-size: 16px; font-weight: 400; }
   form .soft { margin-top: 8px; }
+  .sheet { padding: 2px 16px 18px; margin-top: 8px; }
+  .two { display: flex; gap: 4px; margin-top: 5px; padding: 4px; border-radius: 16px; background: var(--bg); }
+  .two label { flex: 1; margin: 0; position: relative; }
+  .two input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; }
+  .two span { display: grid; place-items: center; min-height: 44px; border-radius: 13px; color: var(--soft); text-align: center; }
+  .two :checked + span { background: var(--card); color: var(--main); }
+  .two :focus-visible + span { outline: 3px solid var(--main); }
+  .often { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .often span { flex: none; }
+  .often select, .often input { margin: 0 !important; padding: 0 8px !important; }
+  .often select { width: auto !important; flex: none; }
+  .often input { flex: 1; min-width: 44px; text-align: center; }
+  #goal .pill { background: none; justify-content: center; }
   .named { display: flex; gap: 10px; align-items: center; margin-top: 5px; }
   .named input { margin: 0 !important; }
   .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 6px; margin-top: 10px; }

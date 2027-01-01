@@ -52,7 +52,9 @@ ${read('fake-google.js')}
       catch (e) { return fail(e); }
       ok(r);
     }, 60) });
-  window.google = { script: { run: runner() } };
+  let onBack;
+  window.testBack = () => onBack({ state: null }); // what the phone's back button does
+  window.google = { script: { run: runner(), history: { push() { window.testPushed = (window.testPushed || 0) + 1; }, setChangeHandler(f) { onBack = f; } } } };
 })();
 </script>`;
 const page = fs.readFileSync(path.join(src, 'Index.html'), 'utf8')
