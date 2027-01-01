@@ -97,7 +97,7 @@ test('a Garmin problem does not block Oura, and is emailed', () => {
   api.dailyImport();
   assert.equal(dayOf(api.getYear(2027), '2027-02-09').sleep_score, 87);
   assert.equal(state.mails.length, 1);
-  assert.match(state.mails[0].body, /Garmin answered with error 401/);
+  assert.match(state.mails[0].body, /Garmin refused access.*error 401/);
   assert.equal(api.getYear(2027).status.problems.length, 1);
 });
 
@@ -215,14 +215,14 @@ test('a refused permission is reported but does not fail the import', () => {
   assert.equal(s.denied.oura, 'blood oxygen, workouts, sessions');
   assert.equal(s.sportsFrom, null); // so missing workouts are not taken for rest days
   state.respond = () => [403, 'no'];
-  assert.match(api.importRecent_()[0], /Oura answered with error 403/);
+  assert.match(api.importRecent_()[0], /Oura refused access.*error 403/);
 });
 
 test('one broken piece does not stop the others', () => {
   const { api, state } = app();
   state.props.GARMIN_KEY = 'k';
   state.respond = (url) => url.includes('/hrv/') ? [500, 'oops'] : answers(url);
-  assert.match(api.importRecent_()[0], /HRV: Garmin answered with error 500/);
+  assert.match(api.importRecent_()[0], /HRV: Garmin has a problem.*error 500/);
   assert.equal(dayOf(api.getYear(2027), '2027-02-09').garmin_steps, 9100);
 });
 

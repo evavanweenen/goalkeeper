@@ -30,7 +30,7 @@ function ouraConnected_() {
 /** All items of one kind with a day from `from` to `to`. */
 function ouraGet_(path, from, to, fields, dayField) {
   var service = ouraService_(), items = [], next = null;
-  if (!service.hasAccess()) throw new Error('Oura needs you to connect again (Goals > Connections).');
+  if (!service.hasAccess()) throw new Error('Oura needs you to connect again in the settings.');
   do {
     // Ask for a day extra on both sides: Oura has been reported to leave out edge days.
     var body = fetchJson_('https://api.ouraring.com/v2/usercollection/' + path + query_({

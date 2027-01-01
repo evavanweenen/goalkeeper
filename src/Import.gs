@@ -17,7 +17,7 @@ function dailyImport() {
   if ([14, 7, 1].indexOf(left) >= 0) {
     email_('Goalkeeper: renew your Garmin key', 'Your Garmin key expires in ' + left + ' day(s). ' +
       'Create a new one at https://connect.garmin.com/app/settings/personalApiToken ' +
-      'and enter it in the app under Goals > Connections.');
+      'and enter it in the settings of the app.');
   }
 }
 
@@ -160,7 +160,7 @@ function continueHistory() {
       props.deleteProperty('HISTORY_NEXT');
       return email_('Goalkeeper: history import stopped',
         'Stopped at ' + from + ' to ' + to + '.\n' + problems.join('\n') +
-        '\n\nYou can start it again in the app under Goals > Connections.');
+        '\n\nYou can start it again in the settings of the app.');
     }
     props.setProperties({ HISTORY_NEXT: addDays_(from, -1), HISTORY_TRIES: '0' });
   }
@@ -222,11 +222,12 @@ function fetchText_(url, options, name) {
       continue;
     }
     // Oura uses 403 when your membership has ended.
-    var hint = code === 401 || code === 403 ? ' (access refused; check Goals > Connections)'
-      : code === 429 ? ' (too many requests)' : '';
-    var error = new Error(name + ' answered with error ' + code + hint + ': ' +
-      response.getContentText().slice(0, 200));
+    var error = new Error(name + (code === 401 || code === 403 ? ' refused access. Check the connection in the settings.'
+      : code === 429 ? ' got too many requests. The next import tries again.'
+      : code >= 500 ? ' has a problem at the moment. The next import tries again.'
+      : ' didn\'t understand the request.') + ' (error ' + code + ')');
     error.code = code;
+    console.warn(name + ' ' + code + ': ' + response.getContentText().slice(0, 500)); // for the log in Apps Script
     throw error;
   }
 }
