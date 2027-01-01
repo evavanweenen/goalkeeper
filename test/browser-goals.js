@@ -172,3 +172,47 @@ test('50 books a year and 3 hours of piano a week, filled in by hand', async () 
   await click('main [data-do=back]');
   assert.equal(await title(), '2027');
 });
+
+test('something to avoid', async () => {
+  await open();
+  await newGoal('Phone in bed');
+  await pick('aim', 'avoid');
+  assert.match(await text('#name-label'), /avoid/);
+  assert.equal(await run("document.getElementById('often').hidden"), true);
+  const g = await save();
+  assert.deepEqual([g.rule, g.targetOp, g.target, g.period], ['manual', 'max', 0, 'day']);
+  await editLast();
+  await click('main [data-do=back]'); // nothing changed, so no question
+  assert.equal(await title(), '2027');
+  await editLast();
+  await pick('okay', 'some');
+  await fill('target', '2');
+  const some = await save();
+  assert.deepEqual([some.targetOp, some.target, some.period, some.series], ['max', 2, 'week', g.series]);
+  await editLast();
+  await pick('track', 'auto'); // nothing of "avoid" is left behind
+  assert.deepEqual(await run("[...document.querySelectorAll('#goal :checked')].map((e) => e.value).includes('avoid')"), false);
+  await fill('a', '85');
+  const auto = await save();
+  assert.deepEqual([auto.rule, auto.targetOp, auto.target, auto.period], ['value', 'min', 1, 'day']);
+});
+
+test('from doing to avoiding says that it becomes a new goal', async () => {
+  await open();
+  await click('#tabs [data-tab=goals]');
+  await click('[data-do=edit]');
+  const before = await sheet('Goals');
+  assert.equal(await run("document.getElementById('turned').hidden"), true);
+  await pick('aim', 'avoid');
+  assert.deepEqual(await run("['turned', 'when'].map((id) => document.getElementById(id).hidden)"), [false, true]);
+  await pick('aim', 'do');
+  assert.deepEqual(await run("['turned', 'when'].map((id) => document.getElementById(id).hidden)"), [true, false]);
+  assert.equal(await run("document.querySelector('#goal [name=target]').value"), '5'); // as it was
+  await pick('aim', 'avoid');
+  await save();
+  const after = await sheet('Goals');
+  assert.equal(after.length, before.length + 1);
+  const made = after.find((g) => !before.some((b) => b.id === g.id));
+  assert.equal(made.from, '2027-06-10');
+  assert.ok(!before.some((b) => b.series === made.series));
+});
