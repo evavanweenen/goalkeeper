@@ -99,3 +99,30 @@ test('Monday looks back kindly, and New Year starts without zeros', async () => 
   await click('#tabs [data-tab=overview]');
   assert.doesNotMatch(await text('main'), /\b0 weeks|would be 0/);
 });
+
+test('a goal in Progress opens its own stats', async () => {
+  await open();
+  await click('#tabs [data-tab=overview]');
+  const names = await run("[...document.querySelectorAll('[data-do=stats]')].map((b) => b.querySelector('strong').textContent)");
+  assert.equal(names.length, 8);
+  for (const name of names) {
+    await run(`[...document.querySelectorAll('[data-do=stats]')].find((b) => b.innerText.includes(${JSON.stringify(name)})).click()`);
+    assert.equal(await text('.who h2'), name);
+    assert.ok(await run("document.querySelectorAll('.chart').length") >= 2, name);
+    assert.equal(await run("/NaN|undefined|Infinity/.test(document.getElementById('main').innerHTML)"), false, name);
+    assert.equal(await run('document.documentElement.scrollWidth > innerWidth'), false, name);
+    await run('testBack()');
+    assert.equal(await title(), '2027');
+  }
+  await click('[data-do=stats]');
+  const before = await text('[data-chart=parts] figcaption');
+  await run(`(() => {
+    const svg = document.querySelector('[data-chart=parts] svg'), box = svg.getBoundingClientRect();
+    svg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: box.left + box.width / 2, clientY: box.top + 50 }));
+  })()`);
+  assert.notEqual(await text('[data-chart=parts] figcaption'), before);
+  await click('header [data-do=edit]');
+  assert.equal(await title(), 'Edit goal');
+  await click('main [data-do=back]');
+  assert.equal(await text('.who h2'), names[0]);
+});

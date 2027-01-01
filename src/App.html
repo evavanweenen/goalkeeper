@@ -267,22 +267,23 @@
     if (tab === 'goal' && $('goal')) return; // never redraw the form while you are filling it in
     $('tabs').hidden = tab === 'goal' || tab === 'new';
     [].forEach.call(document.querySelectorAll('#tabs button'), function (b) {
-      if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      if (b.dataset.tab === (tab === 'stats' ? 'overview' : tab)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    var needed = tab === 'day' ? +state.date.slice(0, 4) : tab === 'overview' ? state.year : +today.slice(0, 4);
+    var needed = tab === 'day' ? +state.date.slice(0, 4) : tab === 'overview' || tab === 'stats' ? state.year : +today.slice(0, 4);
     if (!years[needed]) {
       show('<p class="empty">Loading ' + needed + '…</p>');
       load(needed);
       return;
     }
-    show({ day: dayScreen, overview: overviewScreen, goals: goalsScreen, settings: settingsScreen, 'new': newScreen, goal: goalScreen }[tab]());
+    show({ day: dayScreen, overview: overviewScreen, goals: goalsScreen, settings: settingsScreen, 'new': newScreen, goal: goalScreen, stats: statsScreen }[tab]());
   }
   function goTo(tab) {
     state.tab = tab;
     render();
     scrollTo(0, 0);
-    if (tab === 'settings' || tab === 'new' || tab === 'goal') watchBack();
+    if (INSIDE[tab]) watchBack();
   }
+  var INSIDE = { settings: 1, 'new': 1, goal: 1, stats: 1 }; // screens with a back button
 
   // The phone's back button goes back one screen instead of leaving the app.
   var pages = window.google.script.history, backWatched = false;
@@ -295,11 +296,12 @@
     backWatched = !!(e.state && e.state.inside);
     if (backWatched) return; // went forward
     if ($('dialog').open) close(); else goBack();
-    if (state.tab === 'settings' || state.tab === 'new' || state.tab === 'goal') watchBack();
+    if (INSIDE[state.tab]) watchBack();
   });
   function goBack() {
     if (state.tab === 'goal') leaveGoal();
     else if (state.tab === 'new') goTo('goals');
+    else if (state.tab === 'stats') { goTo('overview'); scrollTo(0, state.scroll || 0); }
     else if (state.tab === 'settings') goTo(state.before || 'day');
   }
 
@@ -427,16 +429,17 @@
   }
 
   function level(share) { return share === null ? 'no' : share === 0 ? 'l0' : share < 0.5 ? 'l1' : share < 1 ? 'l2' : 'l3'; }
-  function monthGrid(year, month, data, picker) {
+  /** One month. `look` can give a day's colour and description; otherwise they show the share of goals met. */
+  function monthGrid(year, month, data, picker, look) {
     var first = year + '-' + ('0' + month).slice(-2) + '-01', range = Rules.periodRange('month', first);
     var html = '<div class="grid' + (picker ? ' picker' : '') + '">';
     if (picker) 'Mo Tu We Th Fr Sa Su'.split(' ').forEach(function (d) { html += '<span>' + d + '</span>'; });
     for (var i = 0; i < Rules.weekday(first); i++) html += '<span></span>';
     for (var d = range.start; d <= range.end; d = Rules.addDays(d, 1)) {
-      var share = data ? Rules.dayShare(goals, d, data) : null;
-      html += '<button data-do="open" data-date="' + d + '" class="' + level(share) + (d === today ? ' now' : '') +
+      var share = data && !look ? Rules.dayShare(goals, d, data) : null, own = look && look(d);
+      html += '<button data-do="open" data-date="' + d + '" class="' + (look ? own.level : level(share)) + (d === today ? ' now' : '') +
         (picker && d === state.date ? ' chosen' : '') + '"' + (d > today ? ' disabled' : '') + ' aria-label="' + long(d) +
-        (share === null ? '' : ', ' + Math.round(share * 100) + '% of goals met') + '">' + (picker ? +d.slice(8) : '') + '</button>';
+        (look ? esc(own.text) : share === null ? '' : ', ' + Math.round(share * 100) + '% of goals met') + '">' + (picker ? +d.slice(8) : '') + '</button>';
     }
     return html + '</div>';
   }
@@ -467,8 +470,9 @@
 
   function progressCard(g, year, data) {
     function row(right, part, text) {
-      return '<div class="goal">' + goalTile(g) + '<div class="t"><span class="sp"><strong>' + esc(g.name) + '</strong><strong>' + right + '</strong></span>' +
-        (part === null ? '' : bar(part)) + '<small>' + text + '</small></div></div>';
+      var inside = goalTile(g) + '<span class="t"><span class="sp"><strong>' + esc(g.name) + '</strong><strong>' + right + '</strong></span>' +
+        (part === null ? '' : bar(part)) + '<small>' + text + '</small></span>';
+      return part === null ? '<div class="goal">' + inside + '</div>' : '<button class="goal" data-do="stats" data-series="' + esc(g.series) + '">' + inside + icon('caret-right') + '</button>';
     }
     if (g.from > today) return row('', null, 'Starts on ' + long(g.from));
     var s = Rules.yearSummary(g, goals, year, data), p = s.current, most = p.targetOp === 'max';
@@ -490,6 +494,102 @@
     var end = g.to < p.end ? g.to : p.end;
     var even = Math.floor(p.target * (Rules.daysBetween(start, today) + 1) / (Rules.daysBetween(start, end) + 1));
     return text + (even ? '. An even pace would be ' + (Rules.isTotal(g) ? quantity(even, g) : num(even)) + ' by now' : '');
+  }
+
+  // ---------- one goal ----------
+  /** A value of a health metric as you would say it. */
+  function reading(id, v) {
+    if (Rules.TIMES[id]) return Stats.clock(v);
+    var m = Rules.METRICS[id] || {};
+    return m.unit === 'h' ? hoursText(v) : num(round(v)) + (m.unit ? ' ' + m.unit : '');
+  }
+  function round(v) { return Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10; }
+  /** How one average compares with another: '12 min earlier', '3 ms higher', or '' when they are the same. */
+  function compared(id, v, before) {
+    var time = Rules.TIMES[id], hours = (Rules.METRICS[id] || {}).unit === 'h', diff = v - before, size = Math.abs(diff);
+    if (time || hours) {
+      var min = Math.round(hours ? size * 60 : size);
+      return min ? (min < 60 ? min + ' min' : hoursText(min / 60)) + (time ? diff < 0 ? ' earlier' : ' later' : diff < 0 ? ' less' : ' more') : '';
+    }
+    return round(size) ? reading(id, size) + (diff < 0 ? ' lower' : ' higher') : '';
+  }
+  function dayNumber(d) { return Rules.daysBetween('2000-01-01', d); }
+  function monthName(d) { return fmt(d, { month: 'long' }); }
+  /** Names of months under a chart, as many as fit. */
+  function monthTicks(from, to, place) {
+    var starts = Stats.cut('month', from, to).filter(function (m) { return m.start.slice(8) === '01'; }), every = Math.ceil(starts.length / 7);
+    return starts.filter(function (m, i) { return i % every === 0; }).map(function (m) { return { x: place(m.start), text: fmt(m.start, { month: 'short' }) }; });
+  }
+  function legend(items) {
+    return '<div class="legend">' + items.map(function (x) { return '<span><i class="' + x[0] + '"></i>' + esc(x[1]) + '</span>'; }).join('') + '</div>';
+  }
+
+  function statsScreen() {
+    var year = state.year, data = dataFor(year), g = newest(inYear(year)).filter(function (x) { return x.series === state.series; })[0];
+    if (!g || g.from > today) { state.tab = 'overview'; return overviewScreen(); }
+    var s = Stats.goal(g, goals, year, data), total = Rules.isTotal(g), most = g.targetOp === 'max', word = total ? unit(g).trim() : '';
+    if (g.rule === 'amount') word = g.metric;
+    function amount(n) { return total ? quantity(Math.round(n * 100) / 100, g) : plural(n, 'time'); }
+    var html = head(iconButton('back', 'caret-left', 'Back'), '<h1>' + year + '</h1>', iconButton('edit', 'pencil-simple-line', 'Edit goal', ' data-id="' + esc(g.id) + '"')) +
+      '<div class="who">' + goalTile(g) + '<div class="t"><h2>' + esc(g.name) + '</h2><small>' + esc(describe(g)) + '</small></div></div>' +
+      '<div class="sum"><div><em>' + num(round(s.total)) + '</em>' + (word ? esc(word) + ' in total' : s.total === 1 ? 'time' : 'times') + '</div>' +
+      (s.average === null ? '' : '<div><em>' + num(Math.round(s.average * 10) / 10) + '</em>on average<br>a ' + s.by + '</div>') +
+      (most || !s.best || !s.best.y ? '' : '<div><em>' + num(round(s.best.y)) + '</em>in your best<br>' + s.by + '</div>') + '</div>';
+    if (!s.total) return html + '<div class="empty"><p>' + (most ? 'Nothing noted in ' + year + '.' : 'Your charts appear here once there is something to show.') + '</p></div>';
+
+    if (g.period === 'year' && g.target) {
+      var n0 = dayNumber(s.from);
+      html += '<h2>Your year so far</h2><div class="list box">' + Charts.draw('pace', {
+        points: s.running.map(function (p) { return { x: dayNumber(p.date), y: p.y, value: amount(p.y), text: 'up to ' + short(p.date) }; }),
+        pace: [{ x: n0 - 1, y: 0 }, { x: dayNumber(s.to), y: g.target }], from: n0 - 1, to: dayNumber(s.to), xs: monthTicks(s.from, s.to, dayNumber),
+        zero: true, tick: num, label: 'Your total over the year: ' + amount(s.total) + ' by now, aiming for ' + amount(g.target)
+      }) + legend([['k-data', 'You'], ['k-pace', most ? 'Your limit, spread evenly' : 'An even pace']]) + '</div>';
+    }
+    if (s.parts.length > 1) {
+      var aim = g.period === s.by && g.target ? { y: g.target } : null;
+      html += '<h2>Per ' + s.by + '</h2><div class="list box">' + Charts.draw('parts', {
+        bars: true, points: s.parts.map(function (p, i) {
+          return { x: i, y: p.y, value: amount(p.y), text: s.by === 'month' ? 'in ' + monthName(p.start) : short(p.start) + ' to ' + short(p.end) };
+        }), from: 0, to: s.parts.length - 1, target: aim, tick: num, label: 'What you did per ' + s.by,
+        xs: monthTicks(s.parts[0].start, s.last, function (d) {
+          for (var i = 0; i < s.parts.length; i++) if (s.parts[i].end >= d) return i;
+        })
+      }) + (aim ? legend([['k-pace', (most ? 'At most ' : 'Aiming for ') + (total ? quantity(g.target, g) : num(g.target)) + ' a ' + s.by]]) : '') + '</div>';
+    }
+    html += measuredChart(g, s, data);
+
+    var levels = total && s.most > 1;
+    html += '<h2>' + (most ? 'The days it happened' : g.rule === 'value' || g.rule === 'time' ? 'The days it worked out' : 'The days you did it') + '</h2>' +
+      (levels ? legend([['l1', 'A little'], ['l2', 'More'], ['l3', 'Most']]) : '') + '<div class="months">';
+    Stats.cut('month', s.from, s.last).forEach(function (m) {
+      html += '<div><h3>' + monthName(m.start) + '</h3>' + monthGrid(year, +m.start.slice(5, 7), data, false, function (d) {
+        var n = s.days[d];
+        return { level: !n ? 'no' : !levels || n > s.most * 2 / 3 ? 'l3' : n > s.most / 3 ? 'l2' : 'l1', text: n ? ', ' + amount(n) : '' };
+      }) + '</div>';
+    });
+    html += '</div>';
+    if (s.done >= 5) html += '<h2>Days of the week</h2><div class="list box">' + Charts.draw('weekdays', {
+      bars: true, height: 130, from: 0, to: 6, tick: num, label: (s.daily ? 'Average' : 'How often') + ' per day of the week',
+      points: s.weekdays.map(function (n, i) { return { x: i, y: n, value: s.daily ? amount(round(n)) : plural(n, 'time'), text: (s.daily ? 'on average ' : '') + 'on a ' + fmt('2024-01-0' + (i + 1), { weekday: 'long' }) }; }),
+      xs: 'Mo Tu We Th Fr Sa Su'.split(' ').map(function (t, i) { return { x: i, text: t }; })
+    }) + '</div>';
+    return html;
+  }
+
+  /** For a goal with a measured value: the average per month. */
+  function measuredChart(g, s, data) {
+    if (g.rule !== 'value' && g.rule !== 'time') return '';
+    var months = Stats.averages(Stats.values(g.metric, data, s.from, s.last), 'month');
+    if (!months.length) return '';
+    var now = months[months.length - 1], before = months[months.length - 2], diff = before && compared(g.metric, now.y, before.y);
+    return '<h2>' + esc(metricLabel(g.metric)) + '</h2><div class="list box"><p>On average ' + reading(g.metric, now.y) + ' in ' + monthName(now.date) +
+      (before ? diff ? ', ' + diff + ' than in ' + monthName(before.date) : ', the same as in ' + monthName(before.date) : '') + '.</p>' +
+      (before ? Charts.draw('measured', {
+        points: months.map(function (m) { return { x: +m.date.slice(5, 7), y: m.y, value: reading(g.metric, m.y), text: 'on average in ' + monthName(m.date) }; }),
+        from: +months[0].date.slice(5, 7), to: +now.date.slice(5, 7), dots: true, time: !!Rules.TIMES[g.metric], height: 150, gap: 1,
+        tick: function (v) { return Rules.TIMES[g.metric] ? Stats.clock(v) : num(v); }, label: 'Average per month',
+        xs: months.map(function (m) { return { x: +m.date.slice(5, 7), text: fmt(m.date, { month: 'short' }) }; })
+      }) : '') + '</div>';
   }
 
   function goalsScreen() {
@@ -653,6 +753,7 @@
     draft = g ? Object.assign({}, g) : { name: '', rule: 'manual', metric: '', op: 'min', a: '', b: '', minMinutes: null, target: 1, targetOp: 'min',
       period: 'day', icon: '', from: year === +today.slice(0, 4) ? today : year + '-01-01', to: year + '-12-31' };
     Object.assign(draft, idea);
+    state.from = state.tab;
     goTo('goal');
     readGoal();
     original = idea ? '' : JSON.stringify(draft); // an idea you picked is worth a question before it's gone
@@ -687,7 +788,7 @@
   function dropGoal() {
     forget();
     if ($('dialog').open) close();
-    goTo('goals');
+    goTo(state.from === 'stats' ? 'stats' : 'goals');
   }
 
   function goalScreen() {
@@ -950,6 +1051,7 @@
     amount: function (b) { askAmount(find(b.dataset.id)); },
     clear: function (b) { answer(find(b.dataset.id), state.date, null); },
     add: function () { if ($('dialog').open) close(); goTo('new'); },
+    stats: function (b) { state.scroll = scrollY; state.series = b.dataset.series; goTo('stats'); },
     edit: function (b) { editGoal(find(b.dataset.id)); },
     copy: function (b) { busy(b, call('copyGoals', state.goalYear), goalsChanged); },
     stop: function (b) {
@@ -1039,6 +1141,18 @@
       return refreshAll();
     });
   };
+
+  // ---------- reading a chart ----------
+  function readChart(e) {
+    var figure = e.target.closest && e.target.closest('.chart');
+    if (figure && (e.type === 'pointerdown' || e.pointerType === 'mouse' || e.pressure)) Charts.touch(figure, e.clientX);
+  }
+  document.addEventListener('pointerdown', readChart);
+  document.addEventListener('pointermove', readChart);
+  document.addEventListener('keydown', function (e) {
+    var figure = e.target.closest('.chart');
+    if (figure && /^Arrow(Left|Right)$/.test(e.key)) Charts.step(figure, e.key === 'ArrowLeft' ? -1 : 1);
+  });
 
   // ---------- swiping ----------
   function slide(by) {

@@ -6,7 +6,7 @@
     --bg: #f0faf9; --card: #ffffff; --ink: #0d2f33; --soft: #47676a; --line: #dbefee; --empty: #cbe3e2;
     --main: #00a878; --on-main: #00271b; --strong: #007353; --pale: #c5f2e4; --l1: #b5ebda; --l2: #5fd0ac;
     --hero: linear-gradient(135deg, #00b87f, #3cc8f0); --on-hero: #00271f; --hero-soft: #063b36;
-    --warm: #fff3b8; --on-warm: #3b3200; --note: #d9f1ff; --on-note: #0b4564;
+    --warm: #fff3b8; --on-warm: #3b3200; --chart: #00a878; --mark: #a33a00; --note: #d9f1ff; --on-note: #0b4564;
     --sleep: #dedbff; --on-sleep: #4a35d4; --sport: #ffd9bf; --on-sport: #a33a00; --food: #ffd4e3; --on-food: #b3144f;
     --move: #c8ecff; --on-move: #005f8a; --heart: #ffd3ce; --on-heart: #b52016; --mind: #eed8ff; --on-mind: #7722b8;
     --gold: #ffe894; --on-gold: #755000; --home: #c5f2e4; --on-home: #007353;
@@ -16,7 +16,7 @@
       --bg: #0b1a1c; --card: #13282a; --ink: #e6f6f3; --soft: #a0bfbc; --line: #20393b; --empty: #304d4f;
       --main: #2bd49f; --on-main: #00271b; --strong: #62e5bb; --pale: #124a3c; --l1: #1a5546; --l2: #1d9671;
       --hero: linear-gradient(135deg, #006b50, #0d6685); --on-hero: #f2fffc; --hero-soft: #d3f1ea;
-      --note: #143a50; --on-note: #c9e9ff;
+      --chart: #1aa67c; --mark: #e0702f; --note: #143a50; --on-note: #c9e9ff;
       --sleep: #322c6e; --on-sleep: #c5bdff; --sport: #5a2f12; --on-sport: #ffba8c; --food: #58203a; --on-food: #ffa8c8;
       --move: #0f4259; --on-move: #8ed9ff; --heart: #5a2320; --on-heart: #ffafa8; --mind: #452463; --on-mind: #e0b8ff;
       --gold: #4d3d08; --on-gold: #ffdb6e; --home: #124a3c; --on-home: #62e5bb;
@@ -115,6 +115,31 @@
   .sum { display: flex; text-align: center; font-size: 14.5px; color: var(--soft); margin-top: 8px; }
   .sum div { flex: 1; }
   .sum em { display: block; font-style: normal; font-size: 28px; font-weight: 600; letter-spacing: -.02em; color: var(--ink); }
+  .sum div { line-height: 1.25; }
+  .who { display: flex; gap: 12px; align-items: center; margin: 6px 4px 10px; }
+  .who h2 { font-size: 23px; line-height: 1.15; margin: 0; }
+  .box { padding: 14px 12px 12px; }
+  .box .legend { margin: 6px 4px 0; }
+  .chart figcaption { min-height: 24px; margin: 0 4px 4px; color: var(--soft); font-size: 15px; }
+  .chart b { color: var(--ink); font-size: 18px; font-weight: 600; }
+  .box p + .chart { margin-top: 10px; }
+  .chart svg { display: block; width: 100%; touch-action: pan-y; border-radius: 10px; }
+  .chart text { font-size: 12px; fill: var(--soft); }
+  .chart path { fill: none; }
+  .chart .line { stroke: var(--line); }
+  .chart .band { fill: var(--empty); opacity: .4; }
+  .chart .data { stroke: var(--chart); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .chart .pace { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4; }
+  .chart .bar-mark, .chart .dot { fill: var(--chart); }
+  .chart .dot, .chart .marked, .cursor circle { stroke: var(--card); stroke-width: 2; }
+  .chart .faint { fill: var(--chart); opacity: .4; }
+  .chart .marked { fill: var(--mark); }
+  .chart .bar-mark.on { fill: var(--strong); }
+  .cursor[hidden] { display: none; }
+  .cursor path { stroke: var(--soft); }
+  .cursor circle { fill: var(--ink); }
+  .legend .k-data, .legend .k-pace { width: 18px; height: 0; border-radius: 0; vertical-align: 4px; border-top: 3px solid var(--chart); }
+  .legend .k-pace { border-top: 2px dashed var(--soft); }
   .months { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 18px; padding: 0 4px; }
   .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
   .grid button { min-height: 0; aspect-ratio: 1; border-radius: 6px; }

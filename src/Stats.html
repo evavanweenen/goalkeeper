@@ -1,0 +1,95 @@
+<script>
+/**
+ * Calculations for the charts. Like Rules.html it has no Google calls and no page access,
+ * so test/ can run it directly. Uses Rules.
+ */
+var Stats = (function () {
+  function mean(list) { return list.length ? list.reduce(function (a, b) { return a + b; }, 0) / list.length : null; }
+
+  /** Clock times as minutes. Times in the evening and after midnight have to stay next to each other. */
+  function toNumber(id, value) {
+    var f = Rules.TIMES[id];
+    if (!f) return +value;
+    var m = +value.slice(0, 2) * 60 + +value.slice(3, 5);
+    return !/wake/.test(id) && m < 720 ? m + 1440 : m;
+  }
+  function clock(minutes) {
+    var m = (Math.round(minutes) % 1440 + 1440) % 1440;
+    return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2);
+  }
+
+  /** The value of one metric per day, without the days that have none. */
+  function values(id, data, from, to) {
+    var out = [], f = Rules.METRICS[id] || {};
+    for (var d = from; d <= to && d <= data.today; d = Rules.addDays(d, 1)) {
+      var row = data.days[d], v = row ? row[id] : null;
+      if (f.zero && row && (v === null || v === undefined)) v = 0;
+      if (v !== null && v !== undefined && v !== '') out.push({ date: d, y: toNumber(id, v) });
+    }
+    return out;
+  }
+
+  /** Cuts a stretch of days into weeks or months; the first and last can be shorter. */
+  function cut(by, from, to) {
+    var out = [];
+    for (var d = from; d <= to;) {
+      var range = Rules.periodRange(by, d), end = range.end < to ? range.end : to;
+      out.push({ start: d, end: end });
+      d = Rules.addDays(end, 1);
+    }
+    return out;
+  }
+  /** Averages per week or month. */
+  function averages(points, by) {
+    var out = [];
+    points.forEach(function (p) {
+      var start = Rules.periodRange(by, p.date).start, last = out[out.length - 1];
+      if (!last || last.date !== start) out.push(last = { date: start, list: [] });
+      last.list.push(p.y);
+    });
+    return out.map(function (x) { return { date: x.date, y: mean(x.list), n: x.list.length }; });
+  }
+  /** Average of the week around every day, to see past the daily ups and downs. */
+  function smooth(points) {
+    var a = 0, b = 0;
+    return points.map(function (p) {
+      while (Rules.daysBetween(points[a].date, p.date) > 3) a++;
+      while (b < points.length && Rules.daysBetween(p.date, points[b].date) <= 3) b++;
+      return { date: p.date, y: mean(points.slice(a, b).map(function (x) { return x.y; })) };
+    });
+  }
+
+  /** What you did for one goal within a year: per week or month, per day and per day of the week. */
+  function goal(g, goals, year, data) {
+    var all = goals.filter(function (x) { return x.series === g.series; }), from = g.from, to = g.to;
+    all.forEach(function (x) { if (x.from < from) from = x.from; if (x.to > to) to = x.to; });
+    if (from < year + '-01-01') from = year + '-01-01';
+    if (to > year + '-12-31') to = year + '-12-31';
+    var last = to < data.today ? to : data.today, by = g.period === 'month' || g.period === 'year' ? 'month' : 'week';
+    var out = { from: from, to: to, last: last, by: by, total: Rules.total(g, goals, from, last, data), days: {}, running: [], weekdays: [0, 0, 0, 0, 0, 0, 0], most: 0, done: 0 };
+    var sum = 0, added = [0, 0, 0, 0, 0, 0, 0], had = [0, 0, 0, 0, 0, 0, 0];
+    for (var d = from; d <= last; d = Rules.addDays(d, 1)) {
+      var n = Rules.total(g, goals, d, d, data);
+      sum += n;
+      added[Rules.weekday(d)] += n;
+      had[Rules.weekday(d)]++;
+      out.running.push({ date: d, y: sum });
+      if (!n) continue;
+      out.days[d] = n;
+      out.done++;
+      out.weekdays[Rules.weekday(d)]++;
+      if (n > out.most) out.most = n;
+    }
+    // Counting says little about something that adds up nearly every day, so then it's the average.
+    out.daily = Rules.isTotal(g) && out.done > out.running.length / 2;
+    if (out.daily) out.weekdays = added.map(function (n, i) { return had[i] ? n / had[i] : 0; });
+    out.parts = cut(by, from, last).map(function (p) { p.y = Rules.total(g, goals, p.start, p.end, data); return p; });
+    out.best = out.parts.reduce(function (m, p) { return !m || p.y > m.y ? p : m; }, null);
+    var length = Rules.daysBetween(from, last) + 1;
+    out.average = length >= 14 ? out.total / length * (by === 'week' ? 7 : 365.25 / 12) : null;
+    return out;
+  }
+
+  return { mean: mean, toNumber: toNumber, clock: clock, values: values, cut: cut, averages: averages, smooth: smooth, goal: goal };
+})();
+</script>
