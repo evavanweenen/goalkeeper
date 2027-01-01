@@ -77,3 +77,22 @@ test('without enough days, connections say how many are needed', async () => {
   await click('main [name=part][value=links]');
   assert.match(await text('main'), /at least 30 days with both/);
 });
+
+test('a new month starts with a look back at the last one', async () => {
+  await open('/monday'); // 7 June
+  await click('#main [data-do=month-back]');
+  await until("(document.querySelector('main h1') || {}).textContent === 'Your May'");
+  const all = await text('main');
+  assert.match(all, /Breakfast \d+ times/);
+  assert.match(all, /Went to bed 2\d:\d\d (\d+ min (earlier|later) than|The same as) in April/);
+  await clean('look back');
+  await run('testBack()');
+  assert.match(await text('main h1'), /Today/);
+
+  await open(); // 10 June: no longer on Today, but still in Progress
+  assert.equal(await run(has('#main [data-do=month-back]')), false);
+  await click('#tabs [data-tab=overview]');
+  await click('[data-month="2027-01"]');
+  await until("(document.querySelector('main h1') || {}).textContent === 'Your January'");
+  await clean('January');
+});

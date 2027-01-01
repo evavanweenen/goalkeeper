@@ -143,6 +143,8 @@ var Stats = (function () {
     });
     return out;
   }
+  /** The health values there is data for. */
+  function health(data) { return HEALTH.map(function (ids) { return fullest(ids, data); }).filter(Boolean); }
   function fullest(ids, data) {
     var count = ids.map(function () { return 0; });
     Object.keys(data.days).forEach(function (d) {
@@ -220,7 +222,7 @@ var Stats = (function () {
     var all = [], from = dates[0];
     for (var d = from; d < data.today; d = Rules.addDays(d, 1)) all.push(d);
     var free = all.map(function (d) { return !Rules.isPaused(d, data); });
-    var health = HEALTH.map(function (ids) { return fullest(ids, data); }).filter(Boolean).map(function (id) {
+    var results = health(data).map(function (id) {
       var raw = all.map(function (d, i) { var v = free[i] ? data.days[d] && data.days[d][id] : null; return v === undefined || v === '' ? null : v; });
       return { id: id, raw: raw, level: level(raw) };
     });
@@ -229,7 +231,7 @@ var Stats = (function () {
       var raw = all.map(function (d, i) { return free[i] ? h.at(d) : null; }), side = split(raw);
       if (!side) return;
       var own = level(raw);
-      health.forEach(function (m) {
+      results.forEach(function (m) {
         if (h.id === m.id || (h.sport && m.id === 'readiness_score')) return; // Oura's readiness already contains your activity
         function later(list) { return h.lag ? list.slice(1).concat([null]) : list; }
         var y = later(m.level), yRaw = later(m.raw), t = compare(own, y), on = [], off = [];
@@ -262,6 +264,6 @@ var Stats = (function () {
     return { above: middle === list[n - 1] ? below[below.length - 1] : middle, some: false };
   }
 
-  return { connections: connections, habits: habits, mean: mean, toNumber: toNumber, clock: clock, values: values, cut: cut, averages: averages, smooth: smooth, goal: goal };
+  return { health: health, fullest: fullest, connections: connections, habits: habits, mean: mean, toNumber: toNumber, clock: clock, values: values, cut: cut, averages: averages, smooth: smooth, goal: goal };
 })();
 </script>

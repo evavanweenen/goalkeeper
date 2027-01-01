@@ -270,15 +270,15 @@
     if (tab === 'goal' && $('goal')) return; // never redraw the form while you are filling it in
     $('tabs').hidden = tab === 'goal' || tab === 'new';
     [].forEach.call(document.querySelectorAll('#tabs button'), function (b) {
-      if (b.dataset.tab === (tab === 'stats' ? 'overview' : tab)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      if (b.dataset.tab === (tab === 'stats' ? 'overview' : tab === 'month' ? state.before || 'overview' : tab)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    var needed = tab === 'data' ? 'all' : tab === 'day' ? +state.date.slice(0, 4) : tab === 'overview' || tab === 'stats' ? state.year : +today.slice(0, 4);
+    var needed = tab === 'data' || tab === 'month' ? 'all' : tab === 'day' ? +state.date.slice(0, 4) : tab === 'overview' || tab === 'stats' ? state.year : +today.slice(0, 4);
     if (!years[needed]) {
       show('<p class="empty">Loading ' + (needed === 'all' ? 'all your data' : needed) + '…</p>');
       load(needed);
       return;
     }
-    show({ day: dayScreen, overview: overviewScreen, goals: goalsScreen, settings: settingsScreen, 'new': newScreen, goal: goalScreen, stats: statsScreen, data: dataScreen }[tab]());
+    show({ day: dayScreen, overview: overviewScreen, goals: goalsScreen, settings: settingsScreen, 'new': newScreen, goal: goalScreen, stats: statsScreen, data: dataScreen, month: monthScreen }[tab]());
   }
   function goTo(tab) {
     state.tab = tab;
@@ -286,7 +286,7 @@
     scrollTo(0, 0);
     if (INSIDE[tab]) watchBack();
   }
-  var INSIDE = { settings: 1, 'new': 1, goal: 1, stats: 1 }; // screens with a back button
+  var INSIDE = { settings: 1, 'new': 1, goal: 1, stats: 1, month: 1 }; // screens with a back button
 
   // The phone's back button goes back one screen instead of leaving the app.
   var pages = window.google.script.history, backWatched = false;
@@ -305,6 +305,7 @@
     if (state.tab === 'goal') leaveGoal();
     else if (state.tab === 'new') goTo('goals');
     else if (state.tab === 'stats') { goTo('overview'); scrollTo(0, state.scroll || 0); }
+    else if (state.tab === 'month') { goTo(state.before || 'overview'); scrollTo(0, state.scroll || 0); }
     else if (state.tab === 'settings') goTo(state.before || 'day');
   }
 
@@ -356,6 +357,11 @@
       html += mondayNote(data);
     }
     var mine = active.filter(byHand), auto = active.filter(function (g) { return !byHand(g); });
+    if (date === today && +today.slice(8) <= 7) {
+      var month = Rules.addDays(today.slice(0, 8) + '01', -1).slice(0, 7);
+      if (goalsIn(month).length) html += '<button class="note month" data-do="month-back" data-month="' + month + '">' + icon('sun-horizon') +
+        '<div><strong>Your ' + monthName(month + '-01') + '</strong>Look back at what you did</div>' + icon('caret-right') + '</button>';
+    }
     function list(title, items) {
       return items.length ? '<h2>' + title + '</h2><div class="list">' + items.map(function (g) { return goalCard(g, date, data); }).join('') + '</div>' : '';
     }
@@ -466,7 +472,9 @@
     html += '</div><h2>Every day</h2><div class="legend"><span><i class="l3"></i>All goals</span><span><i class="l2"></i>Half or more</span>' +
       '<span><i class="l1"></i>Some</span><span><i class="l0"></i>None</span><span><i class="no"></i>Free day, break or no data</span></div><div class="months">';
     for (var m = 1; m <= +last.slice(5, 7); m++) {
-      html += '<div><h3>' + fmt(year + '-' + ('0' + m).slice(-2) + '-01', { month: 'long' }) + '</h3>' + monthGrid(year, m, data) + '</div>';
+      var month = year + '-' + ('0' + m).slice(-2), name = fmt(month + '-01', { month: 'long' });
+      html += '<div>' + (month < today.slice(0, 7) && goalsIn(month).length ? '<button class="to-month" data-do="month-back" data-month="' + month + '" aria-label="Look back at ' + name + '">' + name + icon('caret-right') + '</button>'
+        : '<h3>' + name + '</h3>') + monthGrid(year, m, data) + '</div>';
     }
     return html + '</div>';
   }
@@ -598,6 +606,55 @@
         tick: function (v) { return Rules.TIMES[g.metric] ? Stats.clock(v) : num(v); }, label: 'Average per month',
         xs: months.map(function (m) { return { x: +m.date.slice(5, 7), text: fmt(m.date, { month: 'short' }) }; })
       }) : '') + '</div>';
+  }
+
+  // ---------- looking back at a month ----------
+  function goalsIn(month) {
+    var range = Rules.periodRange('month', month + '-01');
+    return newest(goals.filter(function (g) { return g.from <= range.end && g.to >= range.start; }));
+  }
+
+  /** What you did in a month. Goals you didn't get to are simply not in the list. */
+  function monthScreen() {
+    var month = state.month, data = dataFor('all'), range = Rules.periodRange('month', month + '-01'), old = Rules.periodRange('month', Rules.addDays(range.start, -1));
+    var tracked = 0, full = 0, name = monthName(range.start), before = monthName(old.start);
+    for (var d = range.start; d <= range.end; d = Rules.addDays(d, 1)) {
+      var share = Rules.dayShare(goals, d, data);
+      if (share !== null) tracked++;
+      if (share === 1) full++;
+    }
+    var html = head(iconButton('back', 'caret-left', 'Back'), '<h1>Your ' + name + '</h1>') + '<div class="sum"><div><em>' + tracked + '</em>' + (tracked === 1 ? 'day' : 'days') + ' tracked</div><div><em>' +
+      full + '</em>' + (full === 1 ? 'day' : 'days') + ' with all goals</div></div>';
+
+    var did = goalsIn(month).map(function (g) {
+      var total = Rules.isTotal(g), most = g.targetOp === 'max', n = Rules.total(g, goals, range.start, range.end, data), then = Rules.total(g, goals, old.start, old.end, data), text = '';
+      function say(x) { return total ? quantity(Math.round(x * 100) / 100, g) : plural(x, 'time'); }
+      if (!n && !most) return '';
+      if (then && (most ? n < then : n > then)) text = say(Math.abs(n - then)) + (most ? ' less' : ' more') + ' than in ' + before;
+      else if (!most && (g.period === 'day' || g.period === 'week')) {
+        var best = Stats.cut('week', range.start, range.end).reduce(function (m, w) { return Math.max(m, Rules.total(g, goals, w.start, w.end, data)); }, 0);
+        text = 'Your best week: ' + say(best);
+      }
+      return '<div class="goal">' + goalTile(g) + '<span class="t"><span class="sp"><strong>' + esc(g.name) + '</strong><strong>' + say(n) + '</strong></span>' + (text ? '<small>' + text + '</small>' : '') + '</span></div>';
+    }).join('');
+    html += '<h2>What you did</h2><div class="list">' + (did || '<div class="empty"><p>Nothing noted this month. Every month is a fresh start.</p></div>') + '</div>';
+
+    function average(id, r) {
+      var list = Stats.values(id, data, r.start, r.end).map(function (p) { return p.y; });
+      return list.length >= 7 ? Stats.mean(list) : null;
+    }
+    var health = [Stats.fullest(['bedtime', 'garmin_bedtime'], data)].concat(Stats.health(data), Stats.fullest(['steps', 'garmin_steps'], data)).map(function (id) {
+      var now = id && average(id, range);
+      if (!now) return '';
+      var then = average(id, old), diff = then && compared(id, now, then), look = goalIcon({ name: '', rule: 'value', metric: id });
+      return '<div class="goal">' + tile(look, theme(look)) + '<span class="t"><span class="sp"><strong>' + esc(metric(id).label) + '</strong><strong>' + reading(id, now) + '</strong></span>' +
+        (then ? '<small>' + (diff ? cap(diff) + ' than' : 'The same as') + ' in ' + before + '</small>' : '') + '</span></div>';
+    }).join('');
+    if (health) html += '<h2>Your health, on average</h2><div class="list">' + health + '</div>';
+
+    var link = links().clear[0];
+    if (link) html += '<h2>What goes together</h2><div class="list">' + linkCard(link) + '</div><p class="soft pad">From all your days so far. It shows what goes together, not what causes it.</p>';
+    return html + '<h2>Every day</h2>' + '<div class="one-month">' + monthGrid(+month.slice(0, 4), +month.slice(5), data, true) + '</div>';
   }
 
   // ---------- data ----------
@@ -1209,6 +1266,12 @@
     amount: function (b) { askAmount(find(b.dataset.id)); },
     clear: function (b) { answer(find(b.dataset.id), state.date, null); },
     add: function () { if ($('dialog').open) close(); goTo('new'); },
+    'month-back': function (b) {
+      if (state.tab !== 'month') state.before = state.tab;
+      state.scroll = scrollY;
+      state.month = b.dataset.month;
+      goTo('month');
+    },
     stats: function (b) { state.scroll = scrollY; state.series = b.dataset.series; goTo('stats'); },
     edit: function (b) { editGoal(find(b.dataset.id)); },
     copy: function (b) { busy(b, call('copyGoals', state.goalYear), goalsChanged); },
