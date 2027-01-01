@@ -249,6 +249,10 @@ function checkGoal_(g) {
   if (!/^[a-z-]*$/.test(g.icon || '')) throw new Error('Unknown icon.');
   if (['day', 'week', 'month', 'year'].indexOf(g.period) < 0) throw new Error('Unknown period.');
   if (!(Number(g.target) >= (g.targetOp === 'max' ? 0 : 1))) throw new Error('Please enter how often.');
+  var days = { day: 1, week: 7, month: 31, year: 366 }[g.period]; // only sports can happen more than once a day
+  if (g.rule !== 'sum' && g.rule !== 'activity' && g.targetOp !== 'max' && Number(g.target) > days) {
+    throw new Error('A ' + g.period + ' has ' + days + ' days, so ' + g.target + ' times is not possible.');
+  }
   if (g.rule === 'value' && (g.a === '' || isNaN(g.a))) throw new Error('Please enter the limit.');
   if (g.rule === 'sum' && g.period === 'day') throw new Error('A total needs a week, month or year.');
   if (g.rule === 'sum' && ['', 'km', 'hours', 'elevation_m', 'calories'].indexOf(g.a || '') < 0) throw new Error('Unknown kind of total.');

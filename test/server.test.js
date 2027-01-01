@@ -299,3 +299,9 @@ test('importing history does not count as the last import', () => {
   api.importRecent_();
   assert.ok(state.props.LAST_IMPORT);
 });
+
+test('a goal cannot ask for more days than there are', () => {
+  const { api } = app();
+  assert.throws(() => api.saveGoal(goal({ target: 10 }), 'year', '2027-02-10'), /7 days/);
+  assert.equal(api.saveGoal(goal({ target: 10, rule: 'activity', metric: 'any' }), 'year', '2027-02-10').length, 1);
+});
