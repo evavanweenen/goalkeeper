@@ -426,7 +426,7 @@
       (crowns ? '<div><em>' + crowns + '</em>sleep ' + (crowns === 1 ? 'crown' : 'crowns') + '</div>' : '') + '</div><h2>What you did</h2><div class="list">';
     mine.forEach(function (g) { html += progressCard(g, year, data); });
     html += '</div><h2>Every day</h2><div class="legend"><span><i class="l3"></i>All goals</span><span><i class="l2"></i>Half or more</span>' +
-      '<span><i class="l1"></i>Some</span><span><i class="l0"></i>None</span><span><i class="no"></i>No data or a break</span></div><div class="months">';
+      '<span><i class="l1"></i>Some</span><span><i class="l0"></i>None</span><span><i class="no"></i>Free day, break or no data</span></div><div class="months">';
     for (var m = 1; m <= +last.slice(5, 7); m++) {
       html += '<div><h3>' + fmt(year + '-' + ('0' + m).slice(-2) + '-01', { month: 'long' }) + '</h3>' + monthGrid(year, m, data) + '</div>';
     }

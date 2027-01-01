@@ -195,7 +195,7 @@ var Rules = (function () {
 
   /**
    * Share of goals met on a day, for the calendar colours; null when there is nothing to show.
-   * Rest days don't count against sport goals, and "at most" goals are left out, because
+   * Free days don't count against goals per week, month or year, and "at most" goals are left out, because
    * "yes" is not an achievement there.
    */
   function dayShare(goals, date, data) {
@@ -205,7 +205,7 @@ var Rules = (function () {
       if (g.targetOp === 'max') return;
       var r = dayResult(g, date, data);
       if (r.met === null) return;
-      if (g.rule === 'activity' && g.period !== 'day' && !r.met) return;
+      if (g.period !== 'day' && !r.met) return;
       total++;
       if (r.met) met++;
     });

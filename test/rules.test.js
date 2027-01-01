@@ -177,3 +177,11 @@ test('a sport goal can ask for a time of day', () => {
   assert.equal(Rules.dayResult(g, '2027-03-01', d).met, true);
   assert.equal(Rules.dayResult(g, '2027-03-02', d).met, false);
 });
+
+test('a free day does not count against a weekly goal', () => {
+  const run = goal({ series: 'run', period: 'week', target: 2 }), daily = goal({ series: 'daily' });
+  const d = data({ checkins: { '2027-03-02': { run: 0, daily: 1 }, '2027-03-03': { run: 1, daily: 0 }, '2027-03-04': { run: 0 } } });
+  assert.equal(Rules.dayShare([run, daily], '2027-03-02', d), 1);
+  assert.equal(Rules.dayShare([run, daily], '2027-03-03', d), 0.5);
+  assert.equal(Rules.dayShare([run], '2027-03-04', d), null);
+});
