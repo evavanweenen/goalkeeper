@@ -110,3 +110,13 @@ test('with little data it says how many days there are', () => {
   assert.deepEqual([c.clear.length, c.maybe.length, c.needed], [0, 0, 30]);
   assert.ok(c.days > 10 && c.days < 20);
 });
+
+test('stats of something to avoid', () => {
+  const g = goal({ target: 0, targetOp: 'max', from: '2027-03-01' });
+  const s = Stats.goal(g, [g], 2027, data({ today: '2027-03-21', checkins: { '2027-03-02': { s: 0 }, '2027-03-03': { s: 1 }, '2027-03-04': { s: 0 } } }));
+  assert.deepEqual([s.total, s.without], [1, ['2027-03-02', '2027-03-04']]);
+  // the same name, first as something to do: those answers mean the opposite and are left out
+  const old = goal({ series: 'old', from: '2027-02-01', to: '2027-02-28' });
+  const habit = Stats.habits([old, g], data({ checkins: { '2027-02-02': { old: 1 }, '2027-03-02': { s: 0 }, '2027-03-03': { s: 1 } } }))[0];
+  assert.deepEqual(['2027-02-02', '2027-03-02', '2027-03-03', '2027-03-05'].map(habit.at), [null, 0, 1, null]);
+});

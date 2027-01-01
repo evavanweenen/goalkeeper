@@ -205,3 +205,16 @@ test('number goals add up what you fill in', () => {
   assert.deepEqual(['2027-03-01', '2027-03-08', '2027-03-09', '2027-06-30'].map((x) => Rules.dayResult(water, x, d).met), [false, null, true, null]);
   assert.equal(Rules.dayShare([books, piano], '2027-03-01', d), null);
 });
+
+test('something to avoid: a day without it is a good day', () => {
+  const never = goal({ target: 0, targetOp: 'max' }), some = goal({ target: 1, targetOp: 'max', period: 'week' });
+  const d = data({ checkins: { ...answers(['2027-02-01'], 0), ...answers(['2027-02-02'], 1), ...answers(['2027-02-05'], 0) }, breaks: [{ from: '2027-02-05', to: '2027-02-05' }] });
+  const shares = (g) => ['2027-02-01', '2027-02-02', '2027-02-03', '2027-02-05'].map((x) => Rules.dayShare([g], x, d));
+  assert.deepEqual(shares(never), [1, 0, null, null]); // without, with, no answer, a break
+  assert.deepEqual(shares(some), [1, null, null, null]);
+  assert.equal(Rules.progress(never, [never], '2027-02-01', d).status, 'met');
+  assert.equal(Rules.progress(never, [never], '2027-02-02', d).status, 'missed');
+  assert.equal(Rules.progress(never, [never], '2027-02-03', d).status, 'unknown');
+  assert.deepEqual(Rules.daysWithout(never, [never], '2027-02-01', '2027-02-07', d), ['2027-02-01']);
+  assert.equal(Rules.dayShare([goal({ rule: 'activity', metric: 'any', targetOp: 'max' })], '2027-02-01', d), null);
+});

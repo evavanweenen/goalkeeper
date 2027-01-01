@@ -143,7 +143,7 @@ var Rules = (function () {
 
   /** A goal can change from "times" to "km": those versions can never be added to each other. */
   function versionsOf(goal, goals) {
-    function kind(g) { return g.rule === 'sum' ? g.a || g.metric : g.rule === 'amount' ? 'amount ' + g.metric : ''; }
+    function kind(g) { return g.rule === 'sum' ? g.a || g.metric : g.rule === 'amount' ? 'amount ' + g.metric : isAvoid(g) ? 'avoid' : ''; }
     return goals.filter(function (g) { return g.series === goal.series && kind(g) === kind(goal); });
   }
 
@@ -155,6 +155,9 @@ var Rules = (function () {
     return goal.rule === 'manual' && goal.targetOp !== 'max' && (goal.period === 'month' || goal.period === 'year');
   }
 
+  /** Something you'd rather not do, such as "Phone in bed": "yes" means it happened, and "no" is a good day. */
+  function isAvoid(goal) { return goal.rule === 'manual' && goal.targetOp === 'max'; }
+
   function rounded(n, goal) { var f = goal.rule === 'amount' ? 100 : 10; return Math.round(n * f) / f; }
 
   /** How much was done from one day to another, both included. */
@@ -165,6 +168,16 @@ var Rules = (function () {
       if (v && !(v.targetOp === 'max' && isPaused(d, data))) count += dayResult(v, d, data).count;
     }
     return rounded(count, goal);
+  }
+
+  /** For something to avoid: the days you said it didn't happen. Days without an answer are not among them. */
+  function daysWithout(goal, goals, from, to, data) {
+    var versions = versionsOf(goal, goals), out = [];
+    for (var d = from; d <= to && d <= data.today; d = addDays(d, 1)) {
+      var v = versions.filter(function (g) { return isActive(g, d); })[0];
+      if (v && !isPaused(d, data) && dayResult(v, d, data).met === false) out.push(d);
+    }
+    return out;
   }
 
   /**
@@ -226,19 +239,20 @@ var Rules = (function () {
 
   /**
    * Share of goals met on a day, for the calendar colours; null when there is nothing to show.
-   * Free days don't count against goals per week, month or year, and "at most" goals are left out, because
-   * "yes" is not an achievement there.
+   * Free days don't count against goals per week, month or year. For something to avoid, a day without it counts,
+   * and a day with it only counts against you if you chose "not at all". Other "at most" goals are left out.
    */
   function dayShare(goals, date, data) {
     if (date > data.today || isPaused(date, data)) return null;
     var met = 0, total = 0;
     activeGoals(goals, date).forEach(function (g) {
-      if (g.targetOp === 'max') return;
+      if (g.targetOp === 'max' && !isAvoid(g)) return;
       var r = dayResult(g, date, data);
       if (r.met === null) return;
-      if (g.period !== 'day' && !r.met) return;
+      var good = isAvoid(g) ? !r.met : r.met;
+      if (g.period !== 'day' && !good) return;
       total++;
-      if (r.met) met++;
+      if (good) met++;
     });
     return total ? met / total : null;
   }
@@ -262,7 +276,7 @@ var Rules = (function () {
   }
 
   return {
-    isOccasional: isOccasional, isTotal: isTotal, setFields: setFields, METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS, MEASURES: MEASURES, measure: measure,
+    isOccasional: isOccasional, isAvoid: isAvoid, daysWithout: daysWithout, isTotal: isTotal, setFields: setFields, METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS, MEASURES: MEASURES, measure: measure,
     addDays: addDays, daysBetween: daysBetween, weekday: weekday, periodRange: periodRange,
     inWindow: inWindow, sportMatches: sportMatches, activeGoals: activeGoals, isPaused: isPaused,
     dayResult: dayResult, progress: progress, total: total, dayShare: dayShare, yearSummary: yearSummary

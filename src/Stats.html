@@ -85,6 +85,7 @@ var Stats = (function () {
     if (out.daily) out.weekdays = added.map(function (n, i) { return had[i] ? n / had[i] : 0; });
     out.parts = cut(by, from, last).map(function (p) { p.y = Rules.total(g, goals, p.start, p.end, data); return p; });
     out.best = out.parts.reduce(function (m, p) { return !m || p.y > m.y ? p : m; }, null);
+    out.without = Rules.isAvoid(g) ? Rules.daysWithout(g, goals, from, last, data) : [];
     var length = Rules.daysBetween(from, last) + 1;
     out.average = length >= 14 ? out.total / length * (by === 'week' ? 7 : 365.25 / 12) : null;
     return out;
@@ -108,7 +109,7 @@ var Stats = (function () {
       var list = byName[name], g = list[list.length - 1], sport = g.rule === 'activity' || !!Rules.measure(g);
       if (g.rule !== 'manual' && g.rule !== 'amount' && !sport) { used[g.metric] = true; return; }
       out.push({ id: 'goal:' + name, name: name, goal: g, lag: 1, sport: sport, at: function (d) {
-        var v = list.filter(function (x) { return x.from <= d && d <= x.to && x.rule === g.rule && x.metric === g.metric; })[0];
+        var v = list.filter(function (x) { return x.from <= d && d <= x.to && x.rule === g.rule && x.metric === g.metric && Rules.isAvoid(x) === Rules.isAvoid(g); })[0];
         if (!v) return null;
         var r = Rules.dayResult(v, d, data);
         if (v.rule === 'amount') return r.value || 0;
