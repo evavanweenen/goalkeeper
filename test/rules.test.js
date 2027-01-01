@@ -146,3 +146,34 @@ test('a break without an end runs on, and "at most" goals ignore it', () => {
   assert.equal(Rules.progress(g, [g], '2027-02-01', d).count, 1);
   assert.equal(Rules.progress(goal(), [goal()], '2027-05-01', d).status, 'paused');
 });
+
+test('sport totals add up kilometres of one sport', () => {
+  const g = goal({ rule: 'sum', metric: 'cycling', a: 'km', period: 'year', target: 1500 });
+  const d = data({ sportsFrom: '2027-01-01', sportsThrough: '2027-06-30', activities: {
+    '2027-03-01': [{ type: 'road_biking', km: 40.25, minutes: 90 }, { type: 'running', km: 10, minutes: 60 }],
+    '2027-03-02': [{ type: 'indoor_cycling', km: null, minutes: 30 }],
+    '2027-04-05': [{ type: 'cycling', km: 20, minutes: 60 }]
+  } });
+  assert.equal(Rules.progress(g, [g], '2027-06-30', d).count, 60.3);
+  assert.equal(Rules.dayResult(g, '2027-03-03', d).value, 0); // a rest day
+  assert.equal(Rules.dayResult(g, '2027-06-30', d).value, null); // today is not complete yet
+  const hours = { ...g, a: 'hours' };
+  assert.equal(Rules.progress(hours, [hours], '2027-06-30', d).count, 3);
+});
+
+test('changing a goal from times to km does not mix the two', () => {
+  const old = goal({ id: 'a', rule: 'activity', metric: 'cycling', period: 'year', target: 50, to: '2027-03-31' });
+  const now = goal({ id: 'b', rule: 'sum', metric: 'cycling', a: 'km', period: 'year', target: 1500, from: '2027-04-01' });
+  const d = data({ activities: { '2027-03-01': [{ type: 'cycling', km: 40, minutes: 90 }], '2027-04-05': [{ type: 'cycling', km: 20, minutes: 60 }] } });
+  assert.equal(Rules.progress(now, [old, now], '2027-06-30', d).count, 20);
+});
+
+test('a sport goal can ask for a time of day', () => {
+  const g = goal({ rule: 'activity', metric: 'walking', a: '15:00', b: '16:00' });
+  const d = data({ sportsFrom: '2027-01-01', sportsThrough: '2027-06-30', activities: {
+    '2027-03-01': [{ type: 'walking', start: '15:20', minutes: 30 }],
+    '2027-03-02': [{ type: 'walking', start: '18:00', minutes: 30 }]
+  } });
+  assert.equal(Rules.dayResult(g, '2027-03-01', d).met, true);
+  assert.equal(Rules.dayResult(g, '2027-03-02', d).met, false);
+});

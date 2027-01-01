@@ -23,7 +23,9 @@ function getYear(year) {
   });
   // Oura can contain the same workouts as Garmin, so count only one of them.
   readTable_(garminConnected_() ? 'Garmin_Activities' : 'Oura_Workouts').filter(inYear).forEach(function (a) {
-    (activities[a.date] = activities[a.date] || []).push({ type: a.type, name: a.name, minutes: a.minutes });
+    (activities[a.date] = activities[a.date] || []).push({
+      type: a.type, name: a.name, start: a.start, minutes: a.minutes, km: a.km, calories: a.calories, elevation_m: a.elevation_m
+    });
   });
   return {
     year: year, goals: readTable_('Goals'), checkins: checkins, activities: activities,
@@ -249,7 +251,9 @@ function checkGoal_(g) {
   if (!(Number(g.target) >= (g.targetOp === 'max' ? 0 : 1))) throw new Error('Please enter how often.');
   if (g.rule === 'value' && (g.a === '' || isNaN(g.a))) throw new Error('Please enter the limit.');
   if (g.rule === 'sum' && g.period === 'day') throw new Error('A total needs a week, month or year.');
-  if (g.rule === 'time' && !(/^\d\d:\d\d$/.test(g.a) && /^\d\d:\d\d$/.test(g.b))) {
+  if (g.rule === 'sum' && ['', 'km', 'hours', 'elevation_m', 'calories'].indexOf(g.a || '') < 0) throw new Error('Unknown kind of total.');
+  if ((g.rule === 'time' || (g.rule === 'activity' && (g.a || g.b))) && !(/^\d\d:\d\d$/.test(g.a) && /^\d\d:\d\d$/.test(g.b))) {
     throw new Error('Please enter both times.');
   }
+  if (g.rule !== 'manual' && !g.metric) throw new Error('Please choose what to track.');
 }

@@ -25,10 +25,20 @@ var Rules = (function () {
     strength: { label: 'Strength', match: /strength/ },
     yoga:     { label: 'Yoga', match: /yoga/ },
     pilates:  { label: 'Pilates', match: /pilates/ },
-    walking:  { label: 'Walking or hiking', match: /walking|hiking/ },
+    walking:  { label: 'Walk or hike', match: /walking|hiking/ },
     climbing: { label: 'Climbing', match: /climbing|bouldering/ },
     rowing:   { label: 'Rowing', match: /rowing/ }
   };
+
+  // What a sport goal can add up, instead of counting activities. Stored in `a` of a 'sum' goal;
+  // a 'sum' goal without it adds up a daily value.
+  var MEASURES = {
+    km:          { label: 'Kilometres', unit: 'km', of: function (x) { return x.km; } },
+    hours:       { label: 'Hours', unit: 'h', of: function (x) { return x.minutes / 60; } },
+    elevation_m: { label: 'Metres climbed', unit: 'm', of: function (x) { return x.elevation_m; } },
+    calories:    { label: 'Calories', unit: 'kcal', of: function (x) { return x.calories; } }
+  };
+  function measure(goal) { return goal.rule === 'sum' && goal.a ? MEASURES[goal.a] : null; }
 
   function ms(d) { return Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)); }
   function iso(t) { return new Date(t).toISOString().slice(0, 10); }
@@ -73,14 +83,22 @@ var Rules = (function () {
     var none = { met: null, count: 0, value: null };
     if (goal.rule === 'manual') return none;
 
-    if (goal.rule === 'activity') {
+    var adds = measure(goal);
+    if (goal.rule === 'activity' || adds) {
       var hits = (data.activities[date] || []).filter(function (a) {
-        return sportMatches(goal.metric, a.type) && (a.minutes || 0) >= (goal.minMinutes || 0);
+        if (!sportMatches(goal.metric, a.type) || (a.minutes || 0) < (goal.minMinutes || 0)) return false;
+        // Without a total, a and b say between which times it has to start.
+        return adds || !goal.a || !goal.b || (!!a.start && inWindow(a.start, goal.a, goal.b));
       });
+      if (hits.length && adds) {
+        var total = hits.reduce(function (n, a) { return n + (adds.of(a) || 0); }, 0);
+        return { met: null, count: total, value: total };
+      }
       if (hits.length) return { met: true, count: hits.length, value: hits };
       // No activity only means something once the sports data has been read for that whole day.
       var complete = data.sportsFrom && data.sportsFrom <= date && date < data.sportsThrough;
-      return complete ? { met: false, count: 0, value: [] } : none;
+      if (!complete) return none;
+      return adds ? { met: null, count: 0, value: 0 } : { met: false, count: 0, value: [] };
     }
 
     var metric = METRICS[goal.metric] || {}, row = data.days[date];
@@ -122,7 +140,9 @@ var Rules = (function () {
    * 'paused' (a break covers all of it). What you do during a break still counts, except for "at most".
    */
   function progress(goal, goals, date, data) {
-    var versions = goals.filter(function (g) { return g.series === goal.series; });
+    // A goal can change from "times" to "km": never add those to each other.
+    function kind(g) { return g.rule === 'sum' ? g.a || g.metric : ''; }
+    var versions = goals.filter(function (g) { return g.series === goal.series && kind(g) === kind(goal); });
     var range = periodRange(goal.period, date);
     var count = 0, unknown = 0, active = 0, done = 0, last = goal;
     for (var d = range.start; d <= range.end; d = addDays(d, 1)) {
@@ -212,7 +232,7 @@ var Rules = (function () {
   }
 
   return {
-    setFields: setFields, METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS,
+    setFields: setFields, METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS, MEASURES: MEASURES, measure: measure,
     addDays: addDays, daysBetween: daysBetween, weekday: weekday, periodRange: periodRange,
     inWindow: inWindow, sportMatches: sportMatches, activeGoals: activeGoals, isPaused: isPaused,
     dayResult: dayResult, progress: progress, dayShare: dayShare, yearSummary: yearSummary

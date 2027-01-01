@@ -172,7 +172,7 @@
   function goalIcon(g) {
     if (g.icon) return g.icon;
     for (var i = 0; i < WORDS.length; i++) if (WORDS[i][0].test(g.name)) return WORDS[i][1];
-    if (g.rule === 'activity') return SPORT_ICONS[g.metric] || 'heartbeat';
+    if (g.rule === 'activity' || Rules.measure(g)) return SPORT_ICONS[g.metric] || 'heartbeat';
     var f = Rules.METRICS[g.metric] || Rules.TIMES[g.metric];
     if (!f || g.rule === 'manual') return 'target';
     if (f.time) return /wake/.test(f.id) ? 'alarm' : 'bed';
@@ -190,14 +190,15 @@
     var m = Rules.METRICS[id] || Rules.TIMES[id];
     return m ? m.label + (m.source === 'Garmin' ? ' (Garmin)' : '') : id;
   }
-  function unit(id) { var m = Rules.METRICS[id]; return m && m.unit ? ' ' + m.unit : ''; }
+  function unit(g) { var m = Rules.measure(g) || Rules.METRICS[g.metric]; return m && m.unit ? ' ' + m.unit : ''; }
 
   function describe(g) {
     var most = g.targetOp === 'max', what = '';
-    if (g.rule === 'sum') return metricLabel(g.metric) + ', ' + (most ? 'at most ' : '') + num(g.target) + unit(g.metric) + ' a ' + g.period;
-    if (g.rule === 'value') what = metricLabel(g.metric) + (g.op === 'max' ? ' at most ' : ' at least ') + num(g.a) + unit(g.metric);
+    if (g.rule === 'sum') return (Rules.measure(g) ? sportLabel(g.metric) : metricLabel(g.metric)) + ', ' + (most ? 'at most ' : '') + num(g.target) + unit(g) + ' a ' + g.period;
+    if (g.rule === 'value') what = metricLabel(g.metric) + (g.op === 'max' ? ' at most ' : ' at least ') + num(g.a) + unit(g);
     if (g.rule === 'time') what = metricLabel(g.metric) + ' between ' + g.a + ' and ' + g.b;
-    if (g.rule === 'activity') what = sportLabel(g.metric) + (g.minMinutes ? ', at least ' + g.minMinutes + ' min' : '');
+    if (g.rule === 'activity') what = sportLabel(g.metric) + (g.minMinutes ? ', at least ' + g.minMinutes + ' min' : '') +
+      (g.a && g.b ? ', between ' + g.a + ' and ' + g.b : '');
     var often = g.period === 'day' && g.target === 1 && !most ? 'every day' : (most ? 'at most ' : '') + times(g.target) + ' a ' + g.period;
     return what ? what + ', ' + often : cap(often);
   }
@@ -209,22 +210,27 @@
         return esc(a.name || cap(sportLabel(a.type))) + (a.minutes ? ', ' + a.minutes + ' min' : '');
       }).join('<br>');
       if (!r.value) return date === today ? 'Nothing yet today' : 'No sports data';
+      if (g.a && g.b) return 'Not between ' + esc(g.a) + ' and ' + esc(g.b);
       return g.period === 'day' ? 'No activity' : 'A rest day. Those count too';
+    }
+    if (Rules.measure(g)) {
+      if (!r.value) return date === today ? 'Nothing yet today' : r.value === null ? 'No sports data' : 'A rest day. Those count too';
+      return g.a === 'hours' ? hoursText(r.value) : num(Math.round(r.value * 10) / 10) + unit(g);
     }
     if (r.value === null) return date === today ? 'No data yet' : 'No data';
     if (g.rule === 'time') return 'At ' + esc(r.value);
     var m = Rules.METRICS[g.metric] || {};
     if (m.crown && r.value >= 85) return 'Score ' + r.value + ', a crown!';
     if (m.crown) return 'Score ' + r.value + (date === today && m.running ? ' so far' : '');
-    return (m.unit === 'h' ? hoursText(r.value) : num(r.value) + unit(g.metric)) + (date === today && m.running ? ' so far' : '');
+    return (m.unit === 'h' ? hoursText(r.value) : num(r.value) + unit(g)) + (date === today && m.running ? ' so far' : '');
   }
 
   /** Says what you did first, and only then what you were aiming for. */
   function progressText(p, g) {
     var over = p.end < today, when = (over ? 'that ' : 'this ') + g.period, most = p.targetOp === 'max';
     if (p.status === 'paused') return 'Taking a break';
-    var goal = ', aiming for ' + num(p.target) + (g.rule === 'sum' ? unit(g.metric) : '') + (most ? ' at most' : '');
-    if (g.rule === 'sum') return num(p.count) + unit(g.metric) + ' ' + when + goal;
+    var goal = ', aiming for ' + num(p.target) + (g.rule === 'sum' ? unit(g) : '') + (most ? ' at most' : '');
+    if (g.rule === 'sum') return num(p.count) + unit(g) + ' ' + when + goal;
     var did = p.count ? cap(times(p.count)) + ' ' + when : (over ? 'Not ' : 'Not yet ') + when;
     if (!most && p.count >= p.target) return did + (over ? ', as you planned' : '. Done for ' + when + '!');
     return did + goal;
@@ -434,7 +440,7 @@
     }
     if (g.from > today) return row('', null, 'Starts on ' + long(g.from));
     var s = Rules.yearSummary(g, goals, year, data), p = s.current, most = p.targetOp === 'max';
-    var size = num(g.target) + (g.rule === 'sum' ? unit(g.metric) : ''), total = g.rule === 'sum' ? num(s.count) + unit(g.metric) : plural(s.count, 'time');
+    var size = num(g.target) + (g.rule === 'sum' ? unit(g) : ''), total = g.rule === 'sum' ? num(s.count) + unit(g) : plural(s.count, 'time');
     if (g.period === 'year') return row(total, p.count / (p.target || 1), yearText(g, p, size));
     var done = s.met + s.missed + s.unknown + (p.status === 'open' && !most ? 0 : s.open);
     var good = s.met + (most ? s.open : 0);
@@ -451,7 +457,7 @@
     if (start < p.start) start = p.start;
     var end = g.to < p.end ? g.to : p.end;
     var even = Math.floor(p.target * (Rules.daysBetween(start, today) + 1) / (Rules.daysBetween(start, end) + 1));
-    return text + (even ? '. An even pace would be ' + num(even) + ' by now' : '');
+    return text + (even ? '. An even pace would be ' + num(even) + (g.rule === 'sum' ? unit(g) : '') + ' by now' : '');
   }
 
   function goalsScreen() {
@@ -574,22 +580,34 @@
     }).join('');
   }
 
-  /** Values you can choose for a goal, sorted by source and group. */
-  function metricOptions(map, chosen, only) {
-    var html = '';
-    ['Oura', 'Garmin'].forEach(function (source) {
-      status.groups.forEach(function (group) {
-        var ids = Object.keys(map).filter(function (id) {
-          var f = map[id];
-          if (f.source !== source || f.group !== group.id || (only && !f[only])) return false;
-          return id === chosen || (group.on && status[source.toLowerCase()]);
-        });
-        if (ids.length) html += '<optgroup label="' + source + ': ' + esc(group.label.toLowerCase()) + '">' + ids.map(function (id) {
-          return '<option value="' + id + '"' + (id === chosen ? ' selected' : '') + '>' + esc(map[id].label + (map[id].unit ? ' (' + map[id].unit + ')' : '')) + '</option>';
-        }).join('') + '</optgroup>';
-      });
-    });
-    return html || '<option value="">Connect Oura or Garmin first</option>';
+  function metric(id) { return Rules.METRICS[id] || Rules.TIMES[id]; }
+  /** Metrics of one wearable, sorted by group. `chosen` stays in the list even if it is no longer imported. */
+  function metricGroups(source, chosen) {
+    var all = Object.assign({}, Rules.METRICS, Rules.TIMES);
+    return status.groups.map(function (group) {
+      return { label: group.label, ids: Object.keys(all).filter(function (id) {
+        return all[id].source === source && all[id].group === group.id && (id === chosen || (group.on && status[source.toLowerCase()]));
+      }) };
+    }).filter(function (group) { return group.ids.length; });
+  }
+  function metricOptions(source, chosen) {
+    return metricGroups(source, chosen).map(function (group) {
+      return '<optgroup label="' + esc(group.label) + '">' + group.ids.map(function (id) {
+        return '<option value="' + id + '"' + (id === chosen ? ' selected' : '') + '>' + esc(metric(id).label + unitNote(id)) + '</option>';
+      }).join('') + '</optgroup>';
+    }).join('') || '<option value="">Nothing to choose yet</option>';
+  }
+  function unitNote(id) { var m = metric(id); return m && m.unit ? ' (' + m.unit + ')' : ''; }
+  /** The same metric of the other wearable, or else the first one it has. */
+  function metricFrom(source, old) {
+    var ids = [].concat.apply([], metricGroups(source).map(function (group) { return group.ids; }));
+    var other = old && metric(old), name = (old || '').replace('garmin_', '');
+    return (other && ids.filter(function (id) { return metric(id).label === other.label; })[0]) ||
+      (old && ids.filter(function (id) { return id.replace('garmin_', '') === name; })[0]) || ids[0] || '';
+  }
+  /** Wearables to choose from; `chosen` is the metric of the goal. */
+  function wearables(chosen) {
+    return ['Oura', 'Garmin'].filter(function (w) { return status[w.toLowerCase()] || (metric(chosen) || {}).source === w; });
   }
 
   // ---------- the goal form ----------
@@ -643,8 +661,7 @@
     var html = '<form id="goal">' + head(iconButton('back', 'caret-left', 'Back'), '<h1>' + (isNew ? 'New goal' : 'Edit goal') + '</h1>') + '<div class="list sheet">' +
       '<label for="name">What do you want to do?</label><div class="named"><button type="button" id="goal-icon" data-do="icons" aria-label="Choose an icon">' + goalTile(g) + '</button>' +
       '<input id="name" name="name" required maxlength="80" autocomplete="off" value="' + esc(g.name) + '" placeholder="Have breakfast"></div><div id="icons" class="icons" hidden></div>' +
-      '<label>How will you see it?<select name="rule">' + options({ manual: 'I answer it every day', value: 'A measured value per day', sum: 'A total, added up',
-        time: 'A time of day', activity: 'A sport' }, g.rule) + '</select></label><div id="details">' + goalDetails() + '</div>' +
+      two('track', 'How do you want to track it?', { manual: 'Manually', auto: 'Automatically' }, g.rule === 'manual' ? 'manual' : 'auto') + '<div id="details">' + goalDetails() + '</div>' +
       '<div class="pair"><label>Starts<input name="from" type="date" required value="' + esc(g.from) + '"></label>' +
       '<label>Ends<input name="to" type="date" required value="' + esc(g.to) + '"></label></div>';
     if (running) html += '<label>Your changes apply</label>' +
@@ -656,35 +673,62 @@
     return html + '</form>';
   }
 
-  /** The part of the form that depends on how you will see it. */
+  /** Two choices next to each other. */
+  function two(name, label, choices, chosen) {
+    return '<label id="' + name + '-label">' + label + '</label><div class="two" role="radiogroup" aria-labelledby="' + name + '-label">' + Object.keys(choices).map(function (k) {
+      return '<label><input type="radio" name="' + name + '" value="' + k + '"' + (k === chosen ? ' checked' : '') + '><span>' + choices[k] + '</span></label>';
+    }).join('') + '</div>';
+  }
+  function isSport(g) { return g.rule === 'activity' || !!Rules.measure(g); }
+
+  /** The part of the form that depends on how you track it. */
   function goalDetails() {
-    var g = draft, sports = Object.assign({}, Rules.SPORTS), html = '';
+    var g = draft, html = '';
+    if (g.rule === 'manual') html += '<p class="soft">You answer yes or no every day.</p>';
+    else if (!status.garmin && !status.oura) html += '<p class="soft">Connect Oura or Garmin in the settings first, so this can be filled in for you.</p>';
+    if (g.rule !== 'manual') html += two('data', 'Which data?', { health: 'Health metrics', sport: 'Activities' }, isSport(g) ? 'sport' : 'health') +
+      '<p class="soft">' + (isSport(g) ? 'Sports you record, such as a run, a ride or a walk.' : 'Measured all day and night, such as sleep, steps and heart rate.') + '</p>' +
+      (isSport(g) ? sportDetails(g) : healthDetails(g));
+    var sum = g.rule === 'sum', daily = everyDay(g), periods = { week: 'week', month: 'month', year: 'year' };
+    if (g.period === 'day' && !daily && !sum) periods = Object.assign({ day: 'day' }, periods); // from before "Every day" was a choice of its own
+    if (sum) html += '<label>How much in total?</label>';
+    else html += two('often', 'How often?', { day: 'Every day', times: 'A number of times' }, daily ? 'day' : 'times');
+    return html + '<div class="often" id="often"' + (daily ? ' hidden' : '') + '>' +
+      '<select name="targetOp" aria-label="At least or at most">' + options({ min: 'At least', max: 'At most' }, g.targetOp) + '</select>' +
+      '<input name="target" type="number" inputmode="' + (sum ? 'decimal' : 'numeric') + '" min="0" step="' + (sum ? 'any' : '1') + '" required aria-label="' + (sum ? 'Total' : 'Number of times') + '" value="' + esc(daily ? 5 : sum ? g.target || '' : g.target) + '">' +
+      '<span>' + (sum ? esc(unit(g).trim()) + ' a' : 'times a') + '</span><select name="period" aria-label="Period">' + options(periods, daily ? 'week' : g.period) + '</select></div>' +
+      '<p class="soft" id="often-help">' + oftenHelp(g) + '</p>';
+  }
+  function healthDetails(g) {
+    var m = metric(g.metric) || {}, from = wearables(g.metric), source = m.source || from[0], html = '';
+    if (from.length > 1) html += two('source', 'Wearable', { Oura: 'Oura', Garmin: 'Garmin' }, source);
+    html += '<label>Health metric<select name="metric" required>' + metricOptions(source, g.metric) + '</select></label>';
+    if (m.sum) html += two('count', 'What counts?', { day: 'Each day', total: 'The total' }, g.rule === 'sum' ? 'total' : 'day') +
+      '<p class="soft">' + (g.rule === 'sum' ? 'All days are added up.' : 'You set a limit, and each day reaches it or not.') + '</p>';
+    if (g.rule === 'time') html += windowFields(g, 'Between', 'and') + (m.group === 'sleep' ? '<p class="soft">A night counts for the day you wake up on.</p>' : '');
+    if (g.rule === 'value') html += '<div class="pair"><label>Limit for a day' + unitNote(g.metric) + '<select name="op">' + options({ min: 'At least', max: 'At most' }, g.op) + '</select></label>' +
+      '<label><input name="a" type="number" step="any" required aria-label="Limit value" value="' + esc(g.a) + '"></label></div>' +
+      (m.crown ? '<p class="soft">A crown is a score of at least 85.</p>' : '');
+    return html;
+  }
+  function windowFields(g, from, to) {
+    return '<div class="pair"><label>' + from + '<input name="a" type="time" required value="' + esc(g.a) + '"></label>' +
+      '<label>' + to + '<input name="b" type="time" required value="' + esc(g.b) + '"></label></div>';
+  }
+  function sportDetails(g) {
+    var adds = Rules.measure(g), sports = Object.assign({}, Rules.SPORTS);
     everyYear(function (d) { Object.keys(d.activities).forEach(function (k) {
       d.activities[k].forEach(function (a) { if (!sports[a.type]) sports[a.type] = 'Only ' + a.type.replace(/_/g, ' '); });
     }); });
-    if (g.rule === 'activity' && g.metric && !sports[g.metric]) sports[g.metric] = 'Only ' + g.metric.replace(/_/g, ' ');
-    if (g.rule === 'value') html += '<label>Value<select name="metric">' + metricOptions(Rules.METRICS, g.metric) + '</select></label>' +
-      '<div class="pair"><label>Limit<select name="op">' + options({ min: 'At least', max: 'At most' }, g.op) + '</select></label>' +
-      '<label><input name="a" type="number" step="any" required aria-label="Limit value" value="' + esc(g.a) + '" placeholder="85"></label></div>' +
-      '<p class="soft">A crown is a score of at least 85.</p>';
-    if (g.rule === 'time') html += '<label>Moment<select name="metric">' + metricOptions(Rules.TIMES, g.metric) + '</select></label>' +
-      '<div class="pair"><label>From<input name="a" type="time" required value="' + esc(g.a) + '"></label>' +
-      '<label>Until<input name="b" type="time" required value="' + esc(g.b) + '"></label></div>' +
-      '<p class="soft">A night counts for the day you wake up on, as in Oura.</p>';
-    if (g.rule === 'activity') html += '<div class="pair"><label>Sport<select name="metric">' + options(sports, g.metric || 'any') + '</select></label>' +
-      '<label>Minimum minutes<input name="minMinutes" type="number" min="0" value="' + esc(g.minMinutes) + '" placeholder="0"></label></div>';
-    if (g.rule === 'sum') html += '<label>Value<select name="metric">' + metricOptions(Rules.METRICS, g.metric, 'sum') + '</select></label>';
-
-    var sum = g.rule === 'sum', daily = everyDay(g), periods = { week: 'week', month: 'month', year: 'year' };
-    if (g.period === 'day' && !daily && !sum) periods = Object.assign({ day: 'day' }, periods); // from before "Every day" was a choice of its own
-    html += '<label>' + (sum ? 'How much in total?' : 'How often?') + '</label>';
-    if (!sum) html += '<div class="two"><label><input type="radio" name="often" value="day"' + (daily ? ' checked' : '') + '><span>Every day</span></label>' +
-      '<label><input type="radio" name="often" value="times"' + (daily ? '' : ' checked') + '><span>A number of times</span></label></div>';
-    return html + '<div class="often" id="often"' + (daily ? ' hidden' : '') + '>' +
-      '<select name="targetOp" aria-label="At least or at most">' + options({ min: 'At least', max: 'At most' }, g.targetOp) + '</select>' +
-      '<input name="target" type="number" inputmode="' + (sum ? 'decimal' : 'numeric') + '" min="0" step="' + (sum ? 'any' : '1') + '" required aria-label="' + (sum ? 'Total' : 'Number of times') + '" value="' + esc(daily ? 5 : g.target) + '">' +
-      '<span>' + (sum ? 'in a' : 'times a') + '</span><select name="period" aria-label="Period">' + options(periods, daily ? 'week' : g.period) + '</select></div>' +
-      '<p class="soft" id="often-help">' + oftenHelp(g) + '</p>';
+    if (g.metric && !sports[g.metric]) sports[g.metric] = 'Only ' + g.metric.replace(/_/g, ' ');
+    var counts = Object.assign({ times: 'Times' }, Rules.MEASURES);
+    if (!status.garmin && g.a !== 'elevation_m') delete counts.elevation_m; // Oura doesn't measure it
+    var html = '<div class="pair"><label>Sport<select name="metric">' + options(sports, g.metric || 'any') + '</select></label>' +
+      '<label>What counts?<select name="measure">' + options(counts, adds ? g.a : 'times') + '</select></label></div>';
+    if (adds) return html;
+    return html + '<div class="pair"><label>Minimum minutes<input name="minMinutes" type="number" min="0" value="' + esc(g.minMinutes) + '" placeholder="0"></label>' +
+      '<label>Time of day<select name="clock">' + options({ any: 'Any time', window: 'Only between' }, g.a ? 'window' : 'any') + '</select></label></div>' +
+      (g.a ? windowFields(g, 'Started between', 'and') : '');
   }
   function everyDay(g) { return g.rule !== 'sum' && g.period === 'day' && g.target === 1 && g.targetOp !== 'max'; }
   function oftenHelp(g) {
@@ -704,14 +748,46 @@
     }).join('');
   }
 
+  /** Reads the form into `draft`. Right after a choice, the fields that belong to it aren't there yet. */
   function readGoal() {
-    var f = $('goal');
-    ['name', 'rule', 'metric', 'op', 'a', 'b', 'minMinutes', 'target', 'targetOp', 'period', 'from', 'to'].forEach(function (k) {
-      if (f.elements[k]) draft[k] = f.elements[k].value;
+    var f = $('goal').elements;
+    ['name', 'metric', 'op', 'a', 'b', 'minMinutes', 'target', 'targetOp', 'period', 'from', 'to'].forEach(function (k) {
+      if (f[k]) draft[k] = f[k].value;
     });
-    if (f.elements.often && f.elements.often.value === 'day') Object.assign(draft, { target: 1, targetOp: 'min', period: 'day' });
+    if (f.track.value === 'manual') {
+      Object.assign(draft, { rule: 'manual', metric: '', a: '', b: '' });
+    } else if (f.data && f.data.value === 'sport') {
+      if (!f.measure) Object.assign(draft, { metric: 'any', a: '', b: '' });
+      var counts = f.measure ? f.measure.value : 'times';
+      draft.rule = counts === 'times' ? 'activity' : 'sum';
+      if (counts !== 'times') Object.assign(draft, { a: counts, b: '' });
+      else if (!f.clock || f.clock.value === 'any') draft.a = draft.b = '';
+      else if (!f.b) Object.assign(draft, { a: '15:00', b: '16:00' });
+    } else {
+      var source = f.source ? f.source.value : (metric(draft.metric) || {}).source || wearables()[0];
+      if (!metric(draft.metric) || metric(draft.metric).source !== source) draft.metric = metricFrom(source, draft.metric);
+      var m = metric(draft.metric) || {};
+      draft.rule = m.time ? 'time' : m.sum && f.count && f.count.value === 'total' ? 'sum' : 'value';
+      if (draft.rule === 'sum') draft.a = '';
+      if (draft.rule !== 'time') draft.b = '';
+    }
+    if (f.often && f.often.value === 'day') Object.assign(draft, { target: 1, targetOp: 'min', period: 'day' });
     draft.target = Number(draft.target);
-    draft.minMinutes = draft.minMinutes ? Number(draft.minMinutes) : null;
+    draft.minMinutes = draft.rule === 'activity' && draft.minMinutes ? Number(draft.minMinutes) : null;
+  }
+
+  /** After a choice that changes the form: clears what no longer fits and draws the right fields. */
+  function redrawGoal(was, field) {
+    var g = draft, total = g.rule === 'sum';
+    var twin = was.metric.replace('garmin_', '') === g.metric.replace('garmin_', '') || (metric(was.metric) || {}).label === (metric(g.metric) || {}).label;
+    if (!isSport(g) && (g.rule !== was.rule || !twin)) g.a = g.b = '';
+    if (total && (was.rule !== 'sum' || !twin)) Object.assign(g, { target: 0, targetOp: 'min', period: isSport(g) ? 'year' : 'week' });
+    if (!total && was.rule === 'sum') Object.assign(g, { target: 1, targetOp: 'min', period: 'day' });
+    if (g.rule === 'activity' && !isSport(was)) Object.assign(g, { target: 2, period: 'week' });
+    if (g.rule === 'activity' && was.rule === 'sum') Object.assign(g, { target: 2, period: 'week' });
+    $('details').innerHTML = goalDetails();
+    var again = document.querySelector('#goal [name=' + field + ']' + (/^(track|data|source|count)$/.test(field) ? ':checked' : ''));
+    if (again) again.focus({ preventScroll: true });
   }
 
   function connectOura() {
@@ -846,21 +922,17 @@
     if (b && !b.disabled) actions[b.dataset.do || 'tab'](b);
   });
   document.addEventListener('input', function (e) {
-    if (!e.target.closest('#goal')) return;
+    if (!e.target.closest('#goal') || e.target.matches('select, [type=radio]')) return; // those are handled below
     readGoal();
-    if (e.target.name === 'name' || e.target.name === 'metric') showIcon();
+    if (e.target.name === 'name') showIcon();
     keep();
   });
   document.addEventListener('change', function (e) {
     if (!e.target.closest('#goal')) return;
+    var was = Object.assign({}, draft);
     readGoal();
-    if (e.target.name === 'rule') {
-      draft.metric = draft.a = draft.b = '';
-      if (draft.rule === 'sum' && draft.period === 'day') draft.period = 'week';
-      $('details').innerHTML = goalDetails();
-      readGoal();
-      showIcon();
-    }
+    if (/^(track|data|source|count|metric|measure|clock)$/.test(e.target.name)) redrawGoal(was, e.target.name);
+    showIcon();
     $('often').hidden = everyDay(draft);
     $('often-help').textContent = oftenHelp(draft);
     keep();

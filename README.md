@@ -41,7 +41,7 @@ If the page won't open while several Google accounts are signed in, use a browse
 ## Good to know
 
 - Data is fetched daily around 11:00, and when you open the app if the last import is over an hour old. Each import covers the last 7 days, so late syncs are filled in.
-- Goals can use almost any imported value: per day, such as a sleep score of at least 85, or as a total, such as 150 intensity minutes per week.
+- Goals can use almost any imported value: per day, such as a sleep score of at least 85, or as a total, such as 150 intensity minutes per week. For sports you choose what counts: the number of times, kilometres, hours, metres climbed or calories, such as cycling 1,500 km a year. You can also ask for a time of day, such as a walk started between 15:00 and 16:00.
 - If both Oura and Garmin are connected, sport goals count the Garmin activities, so that nothing counts twice.
 - A night counts for the day you wake up on, as in Oura. A crown is a score of 85 or higher.
 - If a goal starts in the middle of a week or month, that first period asks for a smaller share.
