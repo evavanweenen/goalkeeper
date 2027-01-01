@@ -99,9 +99,11 @@
   function toast(text) {
     var t = $('toast');
     t.textContent = text;
-    t.hidden = false;
+    // A popover is the only thing that can appear above an open pop-up window.
+    if (t.matches(':popover-open')) t.hidePopover();
+    t.showPopover();
     clearTimeout(toast.timer);
-    toast.timer = setTimeout(function () { t.hidden = true; }, 6000);
+    toast.timer = setTimeout(function () { t.hidePopover(); }, 8000);
   }
   function level(share) { return share === null ? '' : share === 0 ? 'l0' : share < 0.5 ? 'l1' : share < 1 ? 'l2' : 'l3'; }
   function newest(list) { // one row per goal: its latest version
@@ -388,8 +390,8 @@
   function connectOura() {
     open('<form id="oura"><h1>Connect Oura</h1><p class="soft">Create an application at ' +
       '<a target="_blank" href="https://developer.ouraring.com/applications">developer.ouraring.com</a> with this redirect address:</p><p><code>' +
-      esc(status.ouraRedirect) + '</code></p><label>Client ID<input name="id" required autocomplete="off"></label>' +
-      '<label>Client secret<input name="secret" type="password" required autocomplete="off"></label>' +
+      esc(status.ouraRedirect) + '</code></p><label>Client ID<input name="clientId" required autocomplete="off"></label>' +
+      '<label>Client secret<input name="clientSecret" type="password" required autocomplete="off"></label>' +
       '<div class="actions"><button type="button" class="plain" data-do="close">Cancel</button><button class="primary">Continue</button></div></form>');
   }
   function connectGarmin() {
@@ -502,7 +504,7 @@
     } else if (f.id === 'history') {
       busy(button, call('importHistory', f.elements.year.value), function (s) { status = s; close(); render(); });
     } else if (f.id === 'oura') {
-      busy(button, call('connectOura', f.elements.id.value, f.elements.secret.value), function (url) {
+      busy(button, call('connectOura', f.elements.clientId.value, f.elements.clientSecret.value), function (url) {
         open('<h1>Almost done</h1><p>Approve access at Oura, then come back here.</p><p><a class="link" target="_blank" href="' + esc(url) +
           '">Open Oura</a></p><div class="actions"><button class="primary" data-do="oura-done">I have approved it</button></div>');
       });
