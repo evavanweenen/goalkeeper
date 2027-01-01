@@ -60,6 +60,7 @@ With a recent version of [Node](https://nodejs.org) installed:
 
 ```bash
 node --test test/*.test.js   # run the tests
+node --test test/browser.js  # click through the app in Chrome, about 15 seconds
 node test/make-preview.js    # then open test/preview.html: the app with made-up data
 ```
 
