@@ -2,6 +2,20 @@
 
 Goalkeeper is a phone page for yearly goals. It runs on Google Apps Script with a Google Sheet as storage, and imports data from Oura and Garmin. Read `README.md` first for the setup, the file overview and how to run the tests.
 
+## Vision
+
+**An agreement with yourself.** You choose what you want to do this year, and the app helps you see how it's going. It rests on three ideas:
+
+- **Be concrete:** not "get fitter", but "run twice a week". A goal should be something you can see and count.
+- **Check in every day:** it should take a minute and be pleasant to do. Oura and Garmin fill in what they can, so you only answer the rest.
+- **Shape your own habits:** see what you really do, and decide for yourself what you want to change. Goals can be changed at any time.
+
+People set their own goals. The app doesn't judge, compare or tell them what is healthy. Later, it could also show how habits and health data relate, such as how bedtimes affect sleep, once there are a few months of data.
+
+**A personal project, for now.** Everyone who uses it runs their own copy in their own Google account. This is on purpose: it is free, there is no server to look after, and nobody else holds your health data. The price is a setup with several steps, including your own Oura application and Garmin key.
+
+**Maybe later:** one app for several people, possibly hosted somewhere else. That would need accounts, a real database, keeping other people's health data safe, and permission from Oura and Garmin for an app with more users. Don't build for this now. It does help to keep the goal rules (`Rules.html`) free of Google code, as they are today, and to keep the Google parts in the `.gs` files.
+
 ## Working here
 
 - Make one commit per individual change, as soon as it is finished and tested.
