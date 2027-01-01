@@ -46,4 +46,4 @@ People set their own goals. The app doesn't judge, compare or tell them what is 
 
 - The app is kind. Show what someone did, not what they missed: no red crosses, no streaks, no guilt. Don't advertise this in the app, just do it.
 - Use short, plain words that make sense without knowing how the app works inside.
-- Blue with a little soft yellow, a coloured icon for every goal, the font Instrument Sans, and both a light and a dark version.
+- Blue with a little soft yellow, a coloured icon for every goal, the font Familjen Grotesk, and both a light and a dark version.
