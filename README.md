@@ -4,9 +4,15 @@ Make an agreement with yourself. Choose concrete goals for the year, check in ev
 
 Everyone runs their own private copy. It lives in your own Google account, stores everything in a Google Sheet you own, and needs no server.
 
-<img src="docs/day.png" width="300" alt="The Today screen with example goals">
+## What it looks like
 
-The data in the picture is made up.
+<img src="docs/welcome.png" width="240" alt="Welcome screen that explains the idea">
+<img src="docs/goals.png" width="240" alt="Goals screen with a list of goals for the year">
+<img src="docs/today.png" width="240" alt="Today screen with the goals of the day">
+<img src="docs/progress.png" width="240" alt="Progress screen with what you did this year">
+<img src="docs/today-dark.png" width="240" alt="Today screen in the dark version">
+
+The data in the pictures is made up. The app follows the light or dark setting of your phone.
 
 ## Setup
 
@@ -47,7 +53,6 @@ If the page won't open while several Google accounts are signed in, use a browse
 - If a goal starts in the middle of a week or month, that first period asks for a smaller share.
 - Ill or on holiday? **Take a break** pauses your goals. Those days don't count, and a week or month with a break asks for a smaller share.
 - The app suggests an icon for each goal from its name. Tap the icon while editing the goal to choose another.
-- The page follows the light or dark setting of your phone.
 - The Garmin key lasts at most a year. You get an email 14, 7 and 1 days before it expires.
 - You may reorder columns and add your own in the Sheet, but keep the existing column names.
 - The Oura and Garmin keys are stored in your private script settings, not in the Sheet.

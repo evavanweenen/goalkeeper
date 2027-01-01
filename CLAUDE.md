@@ -29,6 +29,7 @@ People set their own goals. The app doesn't judge, compare or tell them what is 
 
 - `Rules.html` decides when a goal is met and has no Google or page code, so test it in `test/rules.test.js`. Server code is tested with the stand-in Google services in `test/fake-google.js`.
 - For changes to the page, run `node --test test/browser.js`, which clicks through the preview in Chrome, and add a test there for new behaviour. Then run `node test/make-preview.js` and look at `test/preview.html` in a browser at phone width, in light and dark. Add `#empty` to the address for a first visit without goals. The preview always shows 10 June 2027.
+- If the look of the app changes, renew the pictures in `docs/` from the preview (390 pixels wide, at double size). Only use the made-up data.
 - A new server function that the page calls must be added to the list of functions in `test/make-preview.js`.
 
 ## Things that are easy to break
