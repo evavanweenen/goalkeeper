@@ -185,3 +185,11 @@ test('a free day does not count against a weekly goal', () => {
   assert.equal(Rules.dayShare([run, daily], '2027-03-03', d), 0.5);
   assert.equal(Rules.dayShare([run], '2027-03-04', d), null);
 });
+
+test('the week around New Year is not counted in both years', () => {
+  const g = goal({ from: '2026-01-01', period: 'week', target: 3 });
+  const d = data({ checkins: answers(['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']) });
+  assert.equal(Rules.yearSummary(g, [g], 2026, d).count, 4);
+  assert.equal(Rules.yearSummary(g, [g], 2027, d).count, 2);
+  assert.equal(Rules.progress(g, [g], '2027-01-02', d).count, 6); // the week itself stays whole
+});

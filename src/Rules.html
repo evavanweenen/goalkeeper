@@ -134,15 +134,29 @@ var Rules = (function () {
     };
   }
 
+  /** A goal can change from "times" to "km": those versions can never be added to each other. */
+  function versionsOf(goal, goals) {
+    function kind(g) { return g.rule === 'sum' ? g.a || g.metric : ''; }
+    return goals.filter(function (g) { return g.series === goal.series && kind(g) === kind(goal); });
+  }
+
+  /** How much was done from one day to another, both included. */
+  function total(goal, goals, from, to, data) {
+    var versions = versionsOf(goal, goals), count = 0;
+    for (var d = from; d <= to && d <= data.today; d = addDays(d, 1)) {
+      var v = versions.filter(function (g) { return isActive(g, d); })[0];
+      if (v && !(v.targetOp === 'max' && isPaused(d, data))) count += dayResult(v, d, data).count;
+    }
+    return Math.round(count * 10) / 10;
+  }
+
   /**
    * Progress in the week, month... that contains `date`.
    * status: 'met', 'missed', 'open' (still running), 'unknown' (missing data could change it) or
    * 'paused' (a break covers all of it). What you do during a break still counts, except for "at most".
    */
   function progress(goal, goals, date, data) {
-    // A goal can change from "times" to "km": never add those to each other.
-    function kind(g) { return g.rule === 'sum' ? g.a || g.metric : ''; }
-    var versions = goals.filter(function (g) { return g.series === goal.series && kind(g) === kind(goal); });
+    var versions = versionsOf(goal, goals);
     var range = periodRange(goal.period, date);
     var count = 0, unknown = 0, active = 0, done = 0, last = goal;
     for (var d = range.start; d <= range.end; d = addDays(d, 1)) {
@@ -220,11 +234,10 @@ var Rules = (function () {
     if (first < year + '-01-01') first = year + '-01-01';
     if (end > year + '-12-31') end = year + '-12-31';
     if (end > data.today) end = data.today;
-    var out = { met: 0, missed: 0, unknown: 0, open: 0, paused: 0, count: 0, current: null };
+    var out = { met: 0, missed: 0, unknown: 0, open: 0, paused: 0, count: total(goal, goals, first, end, data), current: null };
     for (var d = first; d <= end;) {
       var p = progress(goal, goals, d, data);
       out[p.status]++;
-      out.count += p.count;
       out.current = p;
       d = addDays(p.end, 1);
     }
@@ -235,7 +248,7 @@ var Rules = (function () {
     setFields: setFields, METRICS: METRICS, TIMES: TIMES, SPORTS: SPORTS, MEASURES: MEASURES, measure: measure,
     addDays: addDays, daysBetween: daysBetween, weekday: weekday, periodRange: periodRange,
     inWindow: inWindow, sportMatches: sportMatches, activeGoals: activeGoals, isPaused: isPaused,
-    dayResult: dayResult, progress: progress, dayShare: dayShare, yearSummary: yearSummary
+    dayResult: dayResult, progress: progress, total: total, dayShare: dayShare, yearSummary: yearSummary
   };
 })();
 </script>
